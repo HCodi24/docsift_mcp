@@ -1,0 +1,7 @@
+[package]
+name = "docsift"
+version = "0.1.0"
+edition = "2021"
+description = "MCP server giúp AI đọc tài liệu (PDF trước, các dạng khác sau) ít tốn token"
+
+[dependencies]

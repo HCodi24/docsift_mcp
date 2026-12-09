@@ -1,0 +1,8 @@
+/target
+*.dll
+*.so
+*.dylib
+
+# File mẫu thật có thể chứa thông tin riêng: chỉ giữ README của thư mục.
+/samples/*
+!/samples/README.md

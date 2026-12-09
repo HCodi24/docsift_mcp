@@ -14,17 +14,20 @@ fn load() -> Result<Pdfium, String> {
     if let Some(path) = env::var_os("DOCSIFT_PDFIUM") {
         places.push(path.into());
     }
-    if let Some(dir) = env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)) {
+    if let Some(dir) = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from))
+    {
         places.push(Pdfium::pdfium_platform_library_name_at_path(&dir));
     }
     for place in &places {
         if place.is_file() {
             return Pdfium::bind_to_library(place)
                 .map(Pdfium::new)
-                .map_err(|e| format!("Không nạp được PDFium từ {}: {e}", place.display()));
+                .map_err(|e| format!("Cannot load PDFium from {}: {e}", place.display()));
         }
     }
     Pdfium::bind_to_system_library().map(Pdfium::new).map_err(|_| {
-        "Không tìm thấy thư viện PDFium. Đặt pdfium.dll cạnh docsift hoặc đặt biến DOCSIFT_PDFIUM trỏ tới file.".to_owned()
+        "PDFium library not found. Put pdfium.dll next to docsift or set DOCSIFT_PDFIUM to its path.".to_owned()
     })
 }

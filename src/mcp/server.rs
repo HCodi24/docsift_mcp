@@ -38,7 +38,10 @@ pub(super) fn handle(tools: &[Box<dyn Tool>], line: &str) -> Option<String> {
             }),
         ),
         "ping" => success(id, json!({})),
-        "tools/list" => success(id, json!({"tools": tools.iter().map(|t| spec_json(t.as_ref())).collect::<Vec<_>>()})),
+        "tools/list" => success(
+            id,
+            json!({"tools": tools.iter().map(|t| spec_json(t.as_ref())).collect::<Vec<_>>()}),
+        ),
         "tools/call" => call(tools, id, params),
         _ => failure(id, -32601, "Method not found"),
     };
@@ -60,8 +63,12 @@ fn call(tools: &[Box<dyn Tool>], id: Value, params: &Value) -> Value {
     let Some(tool) = tools.iter().find(|t| t.spec().name == name) else {
         return failure(id, -32602, &format!("Unknown tool: {name}"));
     };
-    let ToolOutput { content, is_error } = tool.call(params.get("arguments").unwrap_or(&Value::Null));
-    success(id, json!({"content": content.iter().map(|c| c.to_json()).collect::<Vec<_>>(), "isError": is_error}))
+    let ToolOutput { content, is_error } =
+        tool.call(params.get("arguments").unwrap_or(&Value::Null));
+    success(
+        id,
+        json!({"content": content.iter().map(|c| c.to_json()).collect::<Vec<_>>(), "isError": is_error}),
+    )
 }
 
 fn success(id: Value, result: Value) -> Value {

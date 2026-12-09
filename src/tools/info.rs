@@ -10,6 +10,7 @@ use std::fmt::Write;
 
 const SHOWN_SIZES: usize = 3;
 const MAX_TITLE_CHARS: usize = 120;
+const MAX_KIND_RUNS: usize = 20;
 
 pub struct Info;
 
@@ -17,10 +18,10 @@ impl Tool for Info {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "info",
-            description: "Xem tổng quan một tài liệu (số trang, khổ giấy, tiêu đề, mục lục bookmark). Gọi đầu tiên, trước khi đọc nội dung.",
+            description: "Overview of a document (page count, paper size, title, bookmark outline, page kinds, and for drawing sets a table of page | code | name of every sheet). Call first: for \"which page is drawing X\" or \"what is on page N\" the table answers without reading pages.",
             schema: json!({
                 "type": "object",
-                "properties": {"path": {"type": "string", "description": "Đường dẫn đầy đủ tới file, ví dụ C:\\Users\\a\\bao-cao.pdf"}},
+                "properties": {"path": {"type": "string", "description": "Full path to the file, e.g. C:\\Users\\a\\report.pdf"}},
                 "required": ["path"],
             }),
             read_only: true,
@@ -29,9 +30,10 @@ impl Tool for Info {
 
     fn call(&self, args: &Value) -> ToolOutput {
         let Some(path) = args["path"].as_str() else {
-            return ToolOutput::error("Thiếu tham số path");
+            return ToolOutput::error("Missing parameter: path");
         };
-        let result = security::readable_file(path).and_then(|(file, bytes)| formats::info(&file, bytes));
+        let result =
+            security::readable_file(path).and_then(|(file, bytes)| formats::info(&file, bytes));
         match result {
             Ok(info) => ToolOutput::text(describe(&file_name(path), &info)),
             Err(message) => ToolOutput::error(message),
@@ -45,26 +47,96 @@ fn file_name(path: &str) -> String {
 
 fn describe(name: &str, info: &DocInfo) -> String {
     let mut text = format!(
-        "file: {name} | {} | {} trang | {:.1} MB\n",
+        "file: {name} | {} | {} pages | {:.1} MB\n",
         info.format,
         info.pages,
         info.bytes as f64 / 1_048_576.0
     );
     if !info.sizes.is_empty() {
-        let shown: Vec<String> = info.sizes.iter().take(SHOWN_SIZES).map(|(size, n)| format!("{n} trang {size}")).collect();
+        let shown: Vec<String> = info
+            .sizes
+            .iter()
+            .take(SHOWN_SIZES)
+            .map(|(size, n)| format!("{n} pages {size}"))
+            .collect();
         let more = info.sizes.len().saturating_sub(SHOWN_SIZES);
-        let _ = writeln!(text, "khổ giấy: {}{}", shown.join(", "), if more > 0 { format!(", còn {more} khổ khác") } else { String::new() });
+        let _ = writeln!(
+            text,
+            "paper: {}{}",
+            shown.join(", "),
+            if more > 0 {
+                format!(", {more} more sizes")
+            } else {
+                String::new()
+            }
+        );
+    }
+    if !info.kinds.is_empty() {
+        let runs: Vec<String> = info
+            .kinds
+            .iter()
+            .take(MAX_KIND_RUNS)
+            .map(|run| {
+                if run.from == run.to {
+                    format!("{} {}", run.from, run.kind.label())
+                } else {
+                    format!("{}-{} {}", run.from, run.to, run.kind.label())
+                }
+            })
+            .collect();
+        let more = info.kinds.len().saturating_sub(MAX_KIND_RUNS);
+        let _ = writeln!(
+            text,
+            "page kinds: {}{}",
+            runs.join(", "),
+            if more > 0 {
+                format!(", {more} more runs")
+            } else {
+                String::new()
+            }
+        );
     }
     if let Some(title) = &info.title {
-        let _ = writeln!(text, "tiêu đề: {}", title.chars().take(MAX_TITLE_CHARS).collect::<String>());
+        let _ = writeln!(
+            text,
+            "title: {}",
+            title.chars().take(MAX_TITLE_CHARS).collect::<String>()
+        );
     }
     if info.outline.is_empty() {
-        text.push_str("mục lục: file không có bookmark\n");
+        text.push_str("outline: none (no bookmarks)\n");
     } else {
-        let _ = writeln!(text, "mục lục ({} mục{}):", info.outline.len(), if info.outline_cut { ", đã cắt bớt" } else { "" });
+        let _ = writeln!(
+            text,
+            "outline ({} entries{}):",
+            info.outline.len(),
+            if info.outline_cut {
+                ", truncated"
+            } else {
+                ""
+            }
+        );
         for entry in &info.outline {
-            let page = entry.page.map(|p| format!(" (trang {p})")).unwrap_or_default();
-            let _ = writeln!(text, "{}- {}{page}", "  ".repeat(entry.level), entry.title.chars().take(MAX_TITLE_CHARS).collect::<String>());
+            let page = entry
+                .page
+                .map(|p| format!(" (page {p})"))
+                .unwrap_or_default();
+            let _ = writeln!(
+                text,
+                "{}- {}{page}",
+                "  ".repeat(entry.level),
+                entry
+                    .title
+                    .chars()
+                    .take(MAX_TITLE_CHARS)
+                    .collect::<String>()
+            );
+        }
+    }
+    if !info.sheets.is_empty() {
+        let _ = writeln!(text, "sheets ({}), page | code | name:", info.sheets.len());
+        for sheet in &info.sheets {
+            let _ = writeln!(text, "{} | {} | {}", sheet.page, sheet.code, sheet.name);
         }
     }
     text
@@ -73,10 +145,14 @@ fn describe(name: &str, info: &DocInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::OutlineEntry;
+    use crate::model::{kind_runs, OutlineEntry, PageKind};
 
     fn entry(level: usize, title: &str, page: Option<usize>) -> OutlineEntry {
-        OutlineEntry { level, title: title.into(), page }
+        OutlineEntry {
+            level,
+            title: title.into(),
+            page,
+        }
     }
 
     #[test]
@@ -87,20 +163,40 @@ mod tests {
             pages: 12,
             title: Some("Báo cáo".into()),
             sizes: vec![("210x297 mm".into(), 10), ("297x420 mm".into(), 2)],
-            outline: vec![entry(0, "Mở đầu", Some(1)), entry(1, "Mục tiêu", Some(2)), entry(0, "Phụ lục", None)],
+            outline: vec![
+                entry(0, "Mở đầu", Some(1)),
+                entry(1, "Mục tiêu", Some(2)),
+                entry(0, "Phụ lục", None),
+            ],
             outline_cut: false,
+            kinds: kind_runs(&[PageKind::Text, PageKind::Text, PageKind::Scan]),
+            sheets: vec![],
         };
         let text = describe("a.pdf", &info);
-        assert!(text.starts_with("file: a.pdf | PDF | 12 trang | 3.0 MB\n"));
-        assert!(text.contains("khổ giấy: 10 trang 210x297 mm, 2 trang 297x420 mm\n"));
-        assert!(text.contains("tiêu đề: Báo cáo\n"));
-        assert!(text.contains("- Mở đầu (trang 1)\n  - Mục tiêu (trang 2)\n- Phụ lục\n"));
+        assert!(text.contains(
+            "page kinds: 1-2 text, 3 scan
+"
+        ));
+        assert!(text.starts_with("file: a.pdf | PDF | 12 pages | 3.0 MB\n"));
+        assert!(text.contains("paper: 10 pages 210x297 mm, 2 pages 297x420 mm\n"));
+        assert!(text.contains("title: Báo cáo\n"));
+        assert!(text.contains("- Mở đầu (page 1)\n  - Mục tiêu (page 2)\n- Phụ lục\n"));
     }
 
     #[test]
     fn says_so_when_there_is_no_outline() {
-        let info = DocInfo { format: "PDF", bytes: 0, pages: 1, title: None, sizes: vec![], outline: vec![], outline_cut: false };
-        assert!(describe("a.pdf", &info).contains("không có bookmark"));
+        let info = DocInfo {
+            format: "PDF",
+            bytes: 0,
+            pages: 1,
+            title: None,
+            sizes: vec![],
+            outline: vec![],
+            outline_cut: false,
+            kinds: vec![],
+            sheets: vec![],
+        };
+        assert!(describe("a.pdf", &info).contains("no bookmarks"));
     }
 
     #[test]

@@ -5,7 +5,12 @@ struct Echo;
 
 impl Tool for Echo {
     fn spec(&self) -> ToolSpec {
-        ToolSpec { name: "echo", description: "d", schema: json!({"type": "object"}), read_only: true }
+        ToolSpec {
+            name: "echo",
+            description: "d",
+            schema: json!({"type": "object"}),
+            read_only: true,
+        }
     }
 
     fn call(&self, args: &Value) -> ToolOutput {
@@ -46,9 +51,14 @@ fn tools_list_carries_schema_and_read_only_hint() {
 
 #[test]
 fn tool_calls_return_text_and_flag_tool_errors() {
-    let call = |arguments: Value| ask(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "echo", "arguments": arguments}})).unwrap();
+    let call = |arguments: Value| {
+        ask(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "echo", "arguments": arguments}})).unwrap()
+    };
     let ok = call(json!({"text": "xin chào"}));
-    assert_eq!(ok["result"]["content"][0], json!({"type": "text", "text": "xin chào"}));
+    assert_eq!(
+        ok["result"]["content"][0],
+        json!({"type": "text", "text": "xin chào"})
+    );
     assert_eq!(ok["result"]["isError"], false);
     let bad = call(json!({}));
     assert_eq!(bad["result"]["isError"], true);
@@ -56,8 +66,14 @@ fn tool_calls_return_text_and_flag_tool_errors() {
 
 #[test]
 fn images_are_sent_as_base64_with_their_mime_type() {
-    let image = Content::Image { bytes: vec![0, 1, 2, 255], mime: "image/png" };
-    assert_eq!(image.to_json(), json!({"type": "image", "data": "AAEC/w==", "mimeType": "image/png"}));
+    let image = Content::Image {
+        bytes: vec![0, 1, 2, 255],
+        mime: "image/png",
+    };
+    assert_eq!(
+        image.to_json(),
+        json!({"type": "image", "data": "AAEC/w==", "mimeType": "image/png"})
+    );
 }
 
 #[test]
@@ -66,7 +82,13 @@ fn bad_input_gets_protocol_errors() {
     let broken: Value = serde_json::from_str(&handle(&tools, "{khong phai json").unwrap()).unwrap();
     assert_eq!(broken["error"]["code"], -32700);
     assert!(broken["id"].is_null());
-    assert_eq!(ask(json!({"jsonrpc": "2.0", "id": 4, "method": "nope"})).unwrap()["error"]["code"], -32601);
-    let unknown = ask(json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "missing"}})).unwrap();
+    assert_eq!(
+        ask(json!({"jsonrpc": "2.0", "id": 4, "method": "nope"})).unwrap()["error"]["code"],
+        -32601
+    );
+    let unknown = ask(
+        json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "missing"}}),
+    )
+    .unwrap();
     assert_eq!(unknown["error"]["code"], -32602);
 }

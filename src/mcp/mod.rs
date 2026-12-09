@@ -22,7 +22,10 @@ pub struct ToolSpec {
 pub enum Content {
     Text(String),
     /// Ảnh thô; giao thức tự mã hóa base64 khi gửi.
-    Image { bytes: Vec<u8>, mime: &'static str },
+    Image {
+        bytes: Vec<u8>,
+        mime: &'static str,
+    },
 }
 
 impl Content {
@@ -43,12 +46,18 @@ pub struct ToolOutput {
 
 impl ToolOutput {
     pub fn text(text: impl Into<String>) -> Self {
-        Self { content: vec![Content::Text(text.into())], is_error: false }
+        Self {
+            content: vec![Content::Text(text.into())],
+            is_error: false,
+        }
     }
 
     /// Lỗi của công cụ: AI đọc được và tự xử lý, khác với lỗi giao thức.
     pub fn error(text: impl Into<String>) -> Self {
-        Self { content: vec![Content::Text(text.into())], is_error: true }
+        Self {
+            content: vec![Content::Text(text.into())],
+            is_error: true,
+        }
     }
 }
 

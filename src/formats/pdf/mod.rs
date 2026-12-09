@@ -1,11 +1,18 @@
 //! Dạng PDF: mở file, dựng ảnh (sau: phân loại trang, chữ, bảng).
 //! Không biết gì về MCP.
+mod classify;
+mod layout;
 mod library;
+mod read;
 mod render;
+mod search;
+mod sheets;
 
+pub use read::read;
 pub use render::render;
+pub use search::search;
 
-use crate::model::{DocInfo, OutlineEntry};
+use crate::model::{kind_runs, DocInfo, OutlineEntry};
 use pdfium_render::prelude::*;
 use std::{collections::HashMap, path::Path};
 
@@ -16,13 +23,17 @@ pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
     let pdfium = library::pdfium()?;
     let document = pdfium
         .load_pdf_from_file(path, None)
-        .map_err(|e| format!("Không mở được PDF (có thể cần mật khẩu hoặc file hỏng): {e}"))?;
+        .map_err(|e| format!("Cannot open PDF (password needed or file damaged): {e}"))?;
     let pages = document.pages();
 
     let mut sizes: HashMap<String, usize> = HashMap::new();
     for index in 0..pages.len() {
         if let Ok(rect) = pages.page_size(index) {
-            let key = format!("{:.0}x{:.0} mm", rect.width().to_mm(), rect.height().to_mm());
+            let key = format!(
+                "{:.0}x{:.0} mm",
+                rect.width().to_mm(),
+                rect.height().to_mm()
+            );
             *sizes.entry(key).or_default() += 1;
         }
     }
@@ -43,7 +54,35 @@ pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
         next = bookmark.next_sibling();
     }
 
-    Ok(DocInfo { format: "PDF", bytes, pages: pages.len() as usize, title, sizes, outline, outline_cut: cut })
+    // DOCSIFT_TRACE=1 in số đo từng trang ra stderr để chỉnh ngưỡng phân loại (stdout dành cho giao thức).
+    let trace = std::env::var_os("DOCSIFT_TRACE").is_some();
+    let mut kinds = Vec::new();
+    let mut corners = Vec::new();
+    for index in 0..pages.len() {
+        let Ok(page) = pages.get(index) else { continue };
+        let features = classify::features(&page);
+        let kind = classify::classify(&features);
+        if trace {
+            eprintln!("trang {} {:?} -> {}", index + 1, features, kind.label());
+        }
+        if kind == crate::model::PageKind::Drawing {
+            let corner = page.text().map(|t| t.inside_rect(read::title_block(&page))).unwrap_or_default();
+            corners.push((index as usize + 1, corner));
+        }
+        kinds.push(kind);
+    }
+
+    Ok(DocInfo {
+        format: "PDF",
+        bytes,
+        pages: pages.len() as usize,
+        title,
+        sizes,
+        outline,
+        outline_cut: cut,
+        kinds: kind_runs(&kinds),
+        sheets: sheets::find(&corners),
+    })
 }
 
 /// Thêm một mục và các mục con; `true` khi chạm giới hạn. Giới hạn chặn cả mục lục lặp vòng của file xấu.
@@ -55,7 +94,11 @@ fn walk(bookmark: &PdfBookmark, level: usize, out: &mut Vec<OutlineEntry>) -> bo
         .destination()
         .and_then(|d| d.page_index().ok())
         .map(|index| index as usize + 1);
-    out.push(OutlineEntry { level, title: bookmark.title().unwrap_or_default().trim().to_owned(), page });
+    out.push(OutlineEntry {
+        level,
+        title: bookmark.title().unwrap_or_default().trim().to_owned(),
+        page,
+    });
     if level + 1 >= MAX_DEPTH {
         return bookmark.first_child().is_some();
     }

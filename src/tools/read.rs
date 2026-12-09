@@ -1,0 +1,258 @@
+//! `read`: chữ của các trang, dọn gọn để tốn ít token; trang không có chữ tin được thì chỉ báo và gợi ý `render`.
+use crate::{
+    formats,
+    mcp::{Tool, ToolOutput, ToolSpec},
+    model::{PageKind, PageText},
+    security,
+};
+use serde_json::{json, Value};
+use std::fmt::Write;
+
+const MAX_PAGES: usize = 20;
+const DEFAULT_CHARS: usize = 12_000;
+const MAX_CHARS: usize = 40_000;
+/// Từ ngần này ký tự lỗi trở lên thì coi chữ của trang là hỏng mã hóa.
+const GARBLED_RATIO: f32 = 0.2;
+/// Độ dài khung tên được trích cho mỗi trang.
+const TITLE_CHARS: usize = 900;
+/// Một trang chỉ được ghi "như trang X" khi ít nhất ngần này phần dòng của nó trùng trang X.
+const SAME_AS_REFERENCE: f32 = 0.5;
+
+pub struct Read;
+
+impl Tool for Read {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "read",
+            description: "Read the text of one or more pages, cleaned. Scanned, drawing and garbled pages are flagged so you can use `render` instead of reading junk text.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full path to the file"},
+                    "pages": {"type": "string", "description": format!("Pages to read: \"3\" or \"2-5\" (at most {MAX_PAGES} per call). Default \"1\".")},
+                    "layout": {"type": "boolean", "description": "true: join text by row, cells separated by \" | \". Use for pages with tables; not for multi-column prose."},
+                    "max_chars": {"type": "integer", "minimum": 500, "maximum": MAX_CHARS, "description": format!("Output length limit (default {DEFAULT_CHARS}).")}
+                },
+                "required": ["path"],
+            }),
+            read_only: true,
+        }
+    }
+
+    fn call(&self, args: &Value) -> ToolOutput {
+        match run(args) {
+            Ok(text) => ToolOutput::text(text),
+            Err(message) => ToolOutput::error(message),
+        }
+    }
+}
+
+fn run(args: &Value) -> Result<String, String> {
+    let path = args["path"].as_str().ok_or("Missing parameter: path")?;
+    let (from, to) = parse_pages(args["pages"].as_str().unwrap_or("1"))?;
+    let limit = args["max_chars"]
+        .as_u64()
+        .map_or(DEFAULT_CHARS, |n| (n as usize).clamp(500, MAX_CHARS));
+    let (file, _) = security::readable_file(path)?;
+    let by_rows = args["layout"].as_bool().unwrap_or(false);
+    let (pages, total) = formats::read(&file, from, to, by_rows)?;
+    Ok(describe(&pages, total, limit))
+}
+
+/// "3" -> (3,3); "2-5" -> (2,5).
+fn parse_pages(spec: &str) -> Result<(usize, usize), String> {
+    let bad = || format!("Cannot parse pages: \"{spec}\" (e.g. \"3\" or \"2-5\")");
+    let (a, b) = spec
+        .trim()
+        .split_once('-')
+        .unwrap_or((spec.trim(), spec.trim()));
+    let from: usize = a.trim().parse().map_err(|_| bad())?;
+    let to: usize = b.trim().parse().map_err(|_| bad())?;
+    if from == 0 || to < from {
+        return Err(bad());
+    }
+    if to - from + 1 > MAX_PAGES {
+        return Err(format!(
+            "At most {MAX_PAGES} pages per call, read in batches"
+        ));
+    }
+    Ok((from, to))
+}
+
+
+fn describe(pages: &[PageText], total: usize, limit: usize) -> String {
+    let titles = Titles::of(pages);
+    let mut out = String::new();
+    for page in pages {
+        let body = clean(&page.text);
+        let garbled = garbled_ratio(&body) >= GARBLED_RATIO;
+        let section = match (page.kind, garbled) {
+            (_, true) => format!("== page {}/{total} (garbled text) ==\nText unreadable, use render.\n", page.page),
+            (PageKind::Scan | PageKind::Blank, _) => format!("== page {}/{total} ({}) ==\nNo text layer, use render.\n", page.page, page.kind.label()),
+            (PageKind::Drawing, _) => format!("== page {}/{total} (drawing) ==\nScattered symbols (code and name of each sheet are in info): use search for labels, render for a region.\nTitle block (bottom right): {}\n", page.page, titles.describe(page)),
+            (kind, _) => format!("== page {}/{total} ({}) ==\n{}\n", page.page, kind.label(), body),
+        };
+        if out.chars().count() + section.chars().count() > limit {
+            let room = limit.saturating_sub(out.chars().count());
+            out.extend(section.chars().take(room));
+            let _ = write!(out, "\n[cut at {limit} chars; continue from page {}]\n", page.page);
+            return out;
+        }
+        out.push_str(&section);
+    }
+    out
+}
+
+/// Khung tên của các trang bản vẽ trong một lần đọc. Khung có phần in sẵn giống nhau ở mọi trang,
+/// nên trang nào giống trang tham chiếu thì chỉ ghi chỗ khác, không lặp lại phần chung.
+struct Titles {
+    /// Dòng có chữ của từng trang bản vẽ (số trang, các dòng).
+    lines: Vec<(usize, Vec<String>)>,
+    /// Trang tham chiếu: trang có nhiều dòng trùng với các trang khác nhất (trang đầu nếu hòa).
+    reference: Option<usize>,
+}
+
+impl Titles {
+    fn of(pages: &[PageText]) -> Self {
+        let lines: Vec<(usize, Vec<String>)> = pages.iter().filter(|p| p.kind == PageKind::Drawing).map(|p| (p.page, title_lines(&p.corner))).collect();
+        let reference = if lines.len() < 2 {
+            None
+        } else {
+            let overlap = |a: &[String], b: &[String]| a.iter().filter(|l| b.contains(l)).count();
+            let score = |i: usize| lines.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, (_, b))| overlap(&lines[i].1, b)).sum::<usize>();
+            (0..lines.len()).rev().max_by_key(|&i| score(i)).map(|i| lines[i].0)
+        };
+        Titles { lines, reference }
+    }
+
+    fn describe(&self, page: &PageText) -> String {
+        let own = self.lines.iter().find(|(n, _)| *n == page.page).map(|(_, l)| l.as_slice()).unwrap_or(&[]);
+        let full = || cut(own.join(" / "));
+        let Some(reference) = self.reference.filter(|r| *r != page.page) else { return full() };
+        let base = self.lines.iter().find(|(n, _)| *n == reference).map(|(_, l)| l.as_slice()).unwrap_or(&[]);
+        let different: Vec<&String> = own.iter().filter(|l| !base.contains(l)).collect();
+        if (own.len() - different.len()) as f32 >= SAME_AS_REFERENCE * own.len() as f32 && !own.is_empty() {
+            let rest = different.iter().map(|l| l.as_str()).collect::<Vec<_>>().join(" / ");
+            if rest.is_empty() { format!("⟨same as page {reference}⟩") } else { format!("⟨same as page {reference}, differs⟩ {}", cut(rest)) }
+        } else {
+            full()
+        }
+    }
+}
+
+fn cut(text: String) -> String {
+    text.chars().take(TITLE_CHARS).collect()
+}
+
+/// Dòng có chữ (bỏ số kích thước, ký hiệu trục), không lặp, theo thứ tự trong trang.
+fn title_lines(corner: &str) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    clean(corner)
+        .lines()
+        .filter(|l| l.chars().filter(|c| c.is_alphabetic()).count() >= 4 && seen.insert(l.to_string()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Bỏ khoảng trắng thừa và dòng trống liên tiếp; giữ xuống dòng vì chúng mang cấu trúc.
+fn clean(text: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for raw in text.replace('\r', "").lines() {
+        let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() && lines.last().is_none_or(|l| l.is_empty()) {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines.join("\n").trim().to_owned()
+}
+
+/// Tỉ lệ ký tự thay thế (U+FFFD), vùng dùng riêng, ký tự điều khiển.
+fn garbled_ratio(text: &str) -> f32 {
+    let total = text.chars().filter(|c| !c.is_whitespace()).count();
+    if total < 20 {
+        return 0.0;
+    }
+    let bad = text
+        .chars()
+        .filter(|c| {
+            *c == '\u{FFFD}'
+                || ('\u{E000}'..='\u{F8FF}').contains(c)
+                || (c.is_control() && !c.is_whitespace())
+        })
+        .count();
+    bad as f32 / total as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(n: usize, kind: PageKind, text: &str) -> PageText {
+        PageText { page: n, kind, text: text.into(), corner: String::new() }
+    }
+
+    fn drawing(n: usize, name: &str, code: &str) -> PageText {
+        let corner = format!("LOẠI BẢN VẼ:\nTÊN BẢN VẼ:\nTHIẾT KẾ CƠ SỞ\n{name}\n{code}\nKS. NGUYỄN VĂN A\nD.A\n43200");
+        PageText { page: n, kind: PageKind::Drawing, text: "D.1\nD.2".into(), corner }
+    }
+
+    #[test]
+    fn page_specs_are_parsed_and_bounded() {
+        assert_eq!(parse_pages("3"), Ok((3, 3)));
+        assert_eq!(parse_pages(" 2 - 5 "), Ok((2, 5)));
+        assert!(parse_pages("0").is_err() && parse_pages("5-2").is_err() && parse_pages("a").is_err());
+        assert!(parse_pages("1-21").is_err());
+    }
+
+    #[test]
+    fn whitespace_is_squeezed_but_lines_survive() {
+        assert_eq!(clean("a   b \r\n\n\n  c\t d  \n"), "a b\n\nc d");
+    }
+
+    #[test]
+    fn pages_without_trustworthy_text_point_to_render() {
+        let text = describe(&[page(1, PageKind::Text, "Xin chào"), page(2, PageKind::Scan, ""), page(3, PageKind::Text, &"\u{FFFD}".repeat(40))], 3, 5000);
+        assert!(text.contains("== page 1/3 (text) ==\nXin chào"));
+        assert!(text.contains("page 2/3 (scan)") && text.contains("use render"));
+        assert!(text.contains("garbled text"));
+    }
+
+    #[test]
+    fn the_first_drawing_is_printed_in_full_and_later_ones_only_where_they_differ() {
+        let pages = [drawing(9, "MẶT BẰNG DẦM SÀN - TẦNG 2", "KC-TC-03.01"), drawing(10, "MẶT BẰNG DẦM SÀN - TẦNG 3", "KC-TC-03.02"), drawing(11, "MẶT BẰNG DẦM SÀN - TẦNG 4", "KC-TC-03.03")];
+        let text = describe(&pages, 171, 20_000);
+        // trang tham chiếu: in đủ, có cả phần in sẵn
+        assert!(text.contains("TÊN BẢN VẼ: / THIẾT KẾ CƠ SỞ / MẶT BẰNG DẦM SÀN - TẦNG 2 / KC-TC-03.01"));
+        // trang sau: chỉ chỗ khác, nói rõ giống trang nào, và không lặp phần in sẵn
+        assert!(text.contains("⟨same as page 9, differs⟩ MẶT BẰNG DẦM SÀN - TẦNG 3 / KC-TC-03.02\n"));
+        assert!(text.contains("⟨same as page 9, differs⟩ MẶT BẰNG DẦM SÀN - TẦNG 4 / KC-TC-03.03\n"));
+        assert_eq!(text.matches("THIẾT KẾ CƠ SỞ").count(), 1);
+        // số kích thước và nhãn trục không lọt vào, và không còn "Mẫu" chữ rác
+        assert!(!text.contains("43200") && !text.contains("Mẫu"));
+    }
+
+    #[test]
+    fn a_drawing_unlike_the_reference_is_printed_in_full_and_a_lone_one_too() {
+        let cover = PageText { page: 1, kind: PageKind::Drawing, text: String::new(), corner: "CÔNG TY CỔ PHẦN\nHỒ SƠ THIẾT KẾ THI CÔNG".into() };
+        let pages = [cover, drawing(3, "CỘT TẦNG 1", "KC-TC-02.01"), drawing(4, "CỘT TẦNG 2", "KC-TC-02.02")];
+        let text = describe(&pages, 50, 20_000);
+        assert!(text.contains("Title block (bottom right): CÔNG TY CỔ PHẦN / HỒ SƠ THIẾT KẾ THI CÔNG\n"));
+        assert!(text.contains("⟨same as page 3, differs⟩ CỘT TẦNG 2 / KC-TC-02.02"));
+        let alone = describe(&[drawing(7, "CỘT TẦNG 7", "KC-TC-02.07")], 50, 20_000);
+        assert!(alone.contains("LOẠI BẢN VẼ: / TÊN BẢN VẼ:") && !alone.contains("⟨same"));
+    }
+
+    #[test]
+    fn an_identical_frame_is_just_marked_as_the_same() {
+        let text = describe(&[drawing(5, "A TẦNG 1", "KC-TC-1"), drawing(6, "A TẦNG 1", "KC-TC-1")], 9, 20_000);
+        assert!(text.contains("⟨same as page 5⟩\n"));
+    }
+
+    #[test]
+    fn long_output_is_cut_and_says_where_to_continue() {
+        let text = describe(&[page(1, PageKind::Text, &"a ".repeat(400)), page(2, PageKind::Text, "b")], 2, 500);
+        assert!(text.chars().count() < 700);
+        assert!(text.contains("continue from page"));
+    }
+}

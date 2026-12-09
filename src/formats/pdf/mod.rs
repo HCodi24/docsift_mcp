@@ -1,2 +1,69 @@
 //! Dạng PDF: mở file, dựng ảnh (sau: phân loại trang, chữ, bảng).
 //! Không biết gì về MCP.
+mod library;
+
+use crate::model::{DocInfo, OutlineEntry};
+use pdfium_render::prelude::*;
+use std::{collections::HashMap, path::Path};
+
+const MAX_OUTLINE: usize = 300;
+const MAX_DEPTH: usize = 8;
+
+pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
+    let pdfium = library::pdfium()?;
+    let document = pdfium
+        .load_pdf_from_file(path, None)
+        .map_err(|e| format!("Không mở được PDF (có thể cần mật khẩu hoặc file hỏng): {e}"))?;
+    let pages = document.pages();
+
+    let mut sizes: HashMap<String, usize> = HashMap::new();
+    for index in 0..pages.len() {
+        if let Ok(rect) = pages.page_size(index) {
+            let key = format!("{:.0}x{:.0} mm", rect.width().to_mm(), rect.height().to_mm());
+            *sizes.entry(key).or_default() += 1;
+        }
+    }
+    let mut sizes: Vec<_> = sizes.into_iter().collect();
+    sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    let title = document
+        .metadata()
+        .get(PdfDocumentMetadataTagType::Title)
+        .map(|tag| tag.value().trim().to_owned())
+        .filter(|text| !text.is_empty());
+
+    let mut outline = Vec::new();
+    let mut cut = false;
+    let mut next = document.bookmarks().root();
+    while let Some(bookmark) = next {
+        cut |= walk(&bookmark, 0, &mut outline);
+        next = bookmark.next_sibling();
+    }
+
+    Ok(DocInfo { format: "PDF", bytes, pages: pages.len() as usize, title, sizes, outline, outline_cut: cut })
+}
+
+/// Thêm một mục và các mục con; `true` khi chạm giới hạn. Giới hạn chặn cả mục lục lặp vòng của file xấu.
+fn walk(bookmark: &PdfBookmark, level: usize, out: &mut Vec<OutlineEntry>) -> bool {
+    if out.len() >= MAX_OUTLINE {
+        return true;
+    }
+    let page = bookmark
+        .destination()
+        .and_then(|d| d.page_index().ok())
+        .map(|index| index as usize + 1);
+    out.push(OutlineEntry { level, title: bookmark.title().unwrap_or_default().trim().to_owned(), page });
+    if level + 1 >= MAX_DEPTH {
+        return bookmark.first_child().is_some();
+    }
+    let mut cut = false;
+    let mut child = bookmark.first_child();
+    while let Some(item) = child {
+        cut |= walk(&item, level + 1, out);
+        if out.len() >= MAX_OUTLINE {
+            return true;
+        }
+        child = item.next_sibling();
+    }
+    cut
+}

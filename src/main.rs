@@ -6,4 +6,6 @@ mod model;
 mod security;
 mod tools;
 
-fn main() {}
+fn main() -> std::io::Result<()> {
+    mcp::serve(&tools::all())
+}

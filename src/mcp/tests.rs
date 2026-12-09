@@ -55,6 +55,12 @@ fn tool_calls_return_text_and_flag_tool_errors() {
 }
 
 #[test]
+fn images_are_sent_as_base64_with_their_mime_type() {
+    let image = Content::Image { bytes: vec![0, 1, 2, 255], mime: "image/png" };
+    assert_eq!(image.to_json(), json!({"type": "image", "data": "AAEC/w==", "mimeType": "image/png"}));
+}
+
+#[test]
 fn bad_input_gets_protocol_errors() {
     let tools: Vec<Box<dyn Tool>> = vec![Box::new(Echo)];
     let broken: Value = serde_json::from_str(&handle(&tools, "{khong phai json").unwrap()).unwrap();

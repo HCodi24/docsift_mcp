@@ -6,6 +6,7 @@ mod tests;
 
 pub use server::serve;
 
+use base64::Engine;
 use serde_json::{json, Value};
 
 /// Mô tả một công cụ như AI nhìn thấy.
@@ -20,12 +21,17 @@ pub struct ToolSpec {
 
 pub enum Content {
     Text(String),
+    /// Ảnh thô; giao thức tự mã hóa base64 khi gửi.
+    Image { bytes: Vec<u8>, mime: &'static str },
 }
 
 impl Content {
     fn to_json(&self) -> Value {
         match self {
             Content::Text(text) => json!({"type": "text", "text": text}),
+            Content::Image { bytes, mime } => {
+                json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(bytes), "mimeType": mime})
+            }
         }
     }
 }

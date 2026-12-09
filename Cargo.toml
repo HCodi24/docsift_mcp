@@ -5,5 +5,7 @@ edition = "2021"
 description = "MCP server giúp AI đọc tài liệu (PDF trước, các dạng khác sau) ít tốn token"
 
 [dependencies]
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png"] }
 pdfium-render = "0.9.7"
 serde_json = "1"

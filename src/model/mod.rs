@@ -13,6 +13,27 @@ pub struct DocInfo {
     pub outline_cut: bool,
 }
 
+/// Một vùng trên trang, tính theo tỷ lệ 0..1 từ góc trên bên trái.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl Region {
+    pub const WHOLE: Region = Region { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 };
+}
+
+/// Ảnh PNG đã dựng.
+pub struct Rendered {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub pages: usize,
+}
+
 pub struct OutlineEntry {
     pub level: usize,
     pub title: String,

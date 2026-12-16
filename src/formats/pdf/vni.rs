@@ -51,7 +51,7 @@ const SYMBOL_LOW: &str = " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔ�
 const SYMBOL_HIGH: &str = "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪ 〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭ ";
 
 /// Ký tự U+F0xx của font Symbol -> Unicode; không có trong bảng thì giữ nguyên.
-fn from_symbol(ch: char) -> char {
+pub(crate) fn from_symbol(ch: char) -> char {
     let code = (ch as usize).wrapping_sub(0xf000);
     let found = match code {
         0x20..=0x7f => SYMBOL_LOW.chars().nth(code - 0x20),

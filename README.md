@@ -60,7 +60,7 @@ Dùng thử: *"Đọc file C:\Docs\hop-dong.pdf, cho tôi biết thời hạn th
 
 - **Chưa có OCR:** trang scan chỉ xem được bằng ảnh, cần mô hình đọc được ảnh.
 - **PDF:** chữ font VNI được đổi sang Unicode; TCVN3 chưa đổi. Công thức toán: ký hiệu đọc được, nhưng phân số, số mũ, căn mất bố cục nên `read` nhắc dùng `render`. Ảnh xuất ra có thể mất nền trong suốt.
-- **Word:** không có số trang, nên "trang" là một phần cắt theo tiêu đề; không dựng ảnh cả trang; không đọc `.doc` đời cũ.
+- **Word:** công thức gõ bằng Equation được viết thành một dòng (`(a+b)/2`, `x^2`, `√(x)`); công thức MathType chỉ hiện là ảnh. Không có số trang, nên "trang" là một phần cắt theo tiêu đề; không dựng ảnh cả trang; không đọc `.doc` đời cũ.
 - **Ứng dụng gọi:** phải chuyển được ảnh từ MCP cho mô hình thì `render` mới có tác dụng.
 - **Hệ điều hành:** mới thử trên Windows.
 

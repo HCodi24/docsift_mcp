@@ -1,6 +1,6 @@
 //! XML của Word -> các phần chữ và mục lục.
-use super::numbering::Numbering;
-use crate::model::OutlineEntry;
+use super::{numbering::Numbering, omml};
+use crate::{formats::pdf::from_symbol, model::OutlineEntry};
 use roxmltree::{Document, Node};
 use std::collections::{HashMap, HashSet};
 
@@ -168,6 +168,8 @@ impl Walk {
                 "t" => out.push_str(n.text().unwrap_or_default()),
                 "tab" if n.parent().is_some_and(|p| is(&p, "r")) => out.push(' '),
                 "br" => out.push(' '),
+                "oMath" => out.push_str(&omml::text(n)),
+                "sym" => out.extend(symbol(n)),
                 "footnoteReference" | "endnoteReference" => {
                     let id = n.attributes().find(|a| a.name() == "id").map_or("", |a| a.value());
                     if let Some(note) = self.notes.get(&format!("{}{id}", &name[..1])) {
@@ -272,6 +274,16 @@ fn list_styles(styles: &Document) -> HashMap<String, (String, usize)> {
         .collect()
 }
 
+/// Ký hiệu chèn bằng Insert > Symbol: `<w:sym w:font="Symbol" w:char="F0B3"/>`. Font khác Symbol thì bỏ qua.
+fn symbol(node: Node) -> Option<char> {
+    let get = |name| node.attributes().find(|a| a.name() == name).map(|a| a.value());
+    if !get("font")?.eq_ignore_ascii_case("symbol") {
+        return None;
+    }
+    let code = u32::from_str_radix(get("char")?, 16).ok()?;
+    char::from_u32(code | 0xf000).map(from_symbol)
+}
+
 fn is(node: &Node, name: &str) -> bool {
     node.tag_name().name() == name
 }
@@ -344,6 +356,13 @@ mod tests {
         assert_eq!(c.parts[1], "# Chương 2\n");
         assert!(!c.parts.concat().contains("Mục lục") && !c.parts.concat().contains("xóa"));
         assert_eq!(c.outline.iter().map(|e| e.page).collect::<Vec<_>>(), vec![Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn equations_and_inserted_symbols_are_read() {
+        let document = format!(r#"<w:document {NS} xmlns:m="m"><w:body><w:p><w:r><w:t>x </w:t><w:sym w:font="Symbol" w:char="F0B3"/><w:t> </w:t></w:r><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p></w:body></w:document>"#);
+        let c = parse(&Source { document, ..Source::default() }).unwrap();
+        assert_eq!(c.parts, ["x ≥ 1/2\n"]);
     }
 
     #[test]

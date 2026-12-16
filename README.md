@@ -39,7 +39,7 @@ Lõi **không được có quy tắc riêng cho một file hay một ngành**. Q
 |---|---|---|
 | `info` | `path` | Số trang, khổ giấy, tiêu đề, mục lục bookmark, **loại từng đoạn trang** (văn bản, scan, bản vẽ, hình, trống) |
 | `search` | `path`, `query`, `max_hits?` | Trang, **vùng** (đưa thẳng vào `render`) và đoạn chữ quanh kết quả |
-| `read` | `path`, `pages?` ("3" hoặc "2-5"), `layout?`, `max_chars?` | Chữ đã dọn gọn. Scan/hỏng mã hóa thì báo dùng `render`; bản vẽ chỉ trích mẫu. `layout=true` ghép theo hàng, ô cách bằng ` | ` (bảng) |
+| `read` | `path`, `pages?` ("3" hoặc "2-5"), `layout?`, `all_text?`, `max_chars?` | Chữ đã dọn gọn. Scan/hỏng mã hóa thì báo dùng `render`; bản vẽ chỉ trả khung tên, `all_text=true` trả mọi chữ (mất vị trí). `layout=true` ghép theo hàng, ô cách bằng ` | ` (bảng) |
 | `render` | `path`, `page`, `region?`, `max_side?` | Ảnh cả trang hoặc một vùng |
 
 Đã làm khác bản thiết kế ban đầu: chưa có mã vùng (`h1`, `b1`), vì `search` đã trả vùng chính xác; phân loại trang chỉ theo số đo chung (lượng chữ, số đối tượng vẽ, diện tích ảnh), không có quy tắc riêng cho loại file nào.

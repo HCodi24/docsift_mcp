@@ -2,7 +2,10 @@
 //! Dữ liệu ký tự được nhớ cho file vừa đọc: các lần tìm sau không phải dựng lại.
 //! Tự khớp trên chuỗi ký tự đã bỏ khoảng trắng: chữ trong PDF hay có ký tự xen giữa
 //! (xuống dòng ẩn, khoảng trắng thừa) làm tìm kiếm có sẵn của pdfium trượt cụm dài như mã bản vẽ.
-use super::library;
+use super::{
+    library,
+    view::{Bounds, View},
+};
 use crate::model::{Hit, Region};
 use pdfium_render::prelude::*;
 use std::{
@@ -16,10 +19,8 @@ const BAND: f32 = 0.8;
 /// Vùng kết quả được nới ra chừng này (phần trang) để ảnh `render` có chút ngữ cảnh.
 const PAD: f32 = 0.01;
 
-/// Hộp của một ký tự (gốc dưới trái của PDF): trái, dưới, phải, trên.
-type Bounds = (f32, f32, f32, f32);
-
 /// Ký tự của một trang, dựng một lần rồi dùng lại cho các lần tìm sau.
+#[derive(Default)]
 struct PageGlyphs {
     width: f32,
     height: f32,
@@ -111,9 +112,13 @@ fn load(path: &Path) -> Result<Doc, String> {
     let mut pages = Vec::new();
     for index in 0..document.pages().len() {
         let Ok(page) = document.pages().get(index) else {
+            // Trang rỗng giữ chỗ: số trang của kết quả tính theo vị trí trong danh sách.
+            pages.push(PageGlyphs::default());
             continue;
         };
-        let (width, height) = (page.width().value.max(1.0), page.height().value.max(1.0));
+        // Hộp ký tự được đổi sang trang đang hiện, để vùng trả về khớp với `render`.
+        let view = View::of(&page);
+        let (width, height) = view.size();
         let mut g = PageGlyphs {
             width,
             height,
@@ -127,12 +132,12 @@ fn load(path: &Path) -> Result<Doc, String> {
                 let Some(ch) = c.unicode_char() else { continue };
                 let space = ch.is_whitespace() || ch.is_control();
                 let bounds = c.loose_bounds().map(|b| {
-                    (
+                    view.shown((
                         b.left().value,
                         b.bottom().value,
                         b.right().value,
                         b.top().value,
-                    )
+                    ))
                 });
                 let Ok(b) = bounds else {
                     if space {

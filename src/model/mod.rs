@@ -40,6 +40,8 @@ pub struct PageText {
     pub text: String,
     /// Chữ ở góc dưới bên phải trang: nơi quy ước đặt khung tên của bản vẽ kỹ thuật.
     pub corner: String,
+    /// Vùng các ảnh đáng kể trên trang: chữ trong đó không nằm trong `text`.
+    pub images: Vec<Region>,
 }
 
 /// Một trang thuộc loại nào, quyết định AI nên đọc chữ hay xem ảnh.
@@ -55,6 +57,8 @@ pub enum PageKind {
     Figure,
     /// Không có gì đáng kể.
     Blank,
+    /// PDFium không mở được trang; vẫn giữ chỗ để số trang sau không lệch.
+    Unreadable,
 }
 
 impl PageKind {
@@ -65,6 +69,7 @@ impl PageKind {
             PageKind::Drawing => "drawing",
             PageKind::Figure => "figure",
             PageKind::Blank => "blank",
+            PageKind::Unreadable => "unreadable",
         }
     }
 }

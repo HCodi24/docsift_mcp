@@ -7,6 +7,7 @@ mod read;
 mod render;
 mod search;
 mod sheets;
+mod view;
 
 pub use read::read;
 pub use render::render;
@@ -59,7 +60,10 @@ pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
     let mut kinds = Vec::new();
     let mut corners = Vec::new();
     for index in 0..pages.len() {
-        let Ok(page) = pages.get(index) else { continue };
+        let Ok(page) = pages.get(index) else {
+            kinds.push(crate::model::PageKind::Unreadable);
+            continue;
+        };
         let features = classify::features(&page);
         let kind = classify::classify(&features);
         if trace {

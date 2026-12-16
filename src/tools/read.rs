@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::fmt::Write;
 
 const MAX_PAGES: usize = 20;
+const MAX_IMAGES: usize = 8;
 const DEFAULT_CHARS: usize = 12_000;
 const MAX_CHARS: usize = 40_000;
 /// Từ ngần này ký tự lỗi trở lên thì coi chữ của trang là hỏng mã hóa.
@@ -31,6 +32,7 @@ impl Tool for Read {
                     "path": {"type": "string", "description": "Full path to the file"},
                     "pages": {"type": "string", "description": format!("Pages to read: \"3\" or \"2-5\" (at most {MAX_PAGES} per call). Default \"1\".")},
                     "layout": {"type": "boolean", "description": "true: join text by row, cells separated by \" | \". Use for pages with tables; not for multi-column prose."},
+                    "all_text": {"type": "boolean", "description": "true: on drawing pages return all their text (labels, levels, dimensions), not just the title block. Positions are lost and it costs more tokens; use when you cannot view `render` images. Combine with layout=true."},
                     "max_chars": {"type": "integer", "minimum": 500, "maximum": MAX_CHARS, "description": format!("Output length limit (default {DEFAULT_CHARS}).")}
                 },
                 "required": ["path"],
@@ -56,7 +58,8 @@ fn run(args: &Value) -> Result<String, String> {
     let (file, _) = security::readable_file(path)?;
     let by_rows = args["layout"].as_bool().unwrap_or(false);
     let (pages, total) = formats::read(&file, from, to, by_rows)?;
-    Ok(describe(&pages, total, limit))
+    let all_text = args["all_text"].as_bool().unwrap_or(false);
+    Ok(describe(&pages, total, limit, all_text))
 }
 
 /// "3" -> (3,3); "2-5" -> (2,5).
@@ -80,7 +83,7 @@ fn parse_pages(spec: &str) -> Result<(usize, usize), String> {
 }
 
 
-fn describe(pages: &[PageText], total: usize, limit: usize) -> String {
+fn describe(pages: &[PageText], total: usize, limit: usize, all_text: bool) -> String {
     let titles = Titles::of(pages);
     let mut out = String::new();
     for page in pages {
@@ -89,9 +92,15 @@ fn describe(pages: &[PageText], total: usize, limit: usize) -> String {
         let section = match (page.kind, garbled) {
             (_, true) => format!("== page {}/{total} (garbled text) ==\nText unreadable, use render.\n", page.page),
             (PageKind::Scan | PageKind::Blank, _) => format!("== page {}/{total} ({}) ==\nNo text layer, use render.\n", page.page, page.kind.label()),
-            (PageKind::Drawing, _) => format!("== page {}/{total} (drawing) ==\nScattered symbols (code and name of each sheet are in info): use search for labels, render for a region.\nTitle block (bottom right): {}\n", page.page, titles.describe(page)),
+            (PageKind::Drawing, _) if !all_text => format!("== page {}/{total} (drawing) ==\nScattered symbols (code and name of each sheet are in info): use search for labels, render for a region, or all_text=true for every label.\nTitle block (bottom right): {}\n", page.page, titles.describe(page)),
             (kind, _) => format!("== page {}/{total} ({}) ==\n{}\n", page.page, kind.label(), body),
         };
+        // Ghi ngay sau dòng đầu để không bị cắt mất khi trang dài. Trang scan đã bảo xem cả trang.
+        let mut section = section;
+        if !garbled && !matches!(page.kind, PageKind::Scan | PageKind::Blank) {
+            let at = section.find('\n').map_or(section.len(), |i| i + 1);
+            section.insert_str(at, &image_notes(page));
+        }
         if out.chars().count() + section.chars().count() > limit {
             let room = limit.saturating_sub(out.chars().count());
             out.extend(section.chars().take(room));
@@ -101,6 +110,26 @@ fn describe(pages: &[PageText], total: usize, limit: usize) -> String {
         out.push_str(&section);
     }
     out
+}
+
+/// Mỗi ảnh một dòng: chữ trong ảnh không trích được, phải xem bằng `render`.
+fn image_notes(page: &PageText) -> String {
+    let mut notes = String::new();
+    for r in page.images.iter().take(MAX_IMAGES) {
+        let _ = writeln!(
+            notes,
+            "Image (its text is NOT below): render page {} region [{:.2}, {:.2}, {:.2}, {:.2}]",
+            page.page, r.left, r.top, r.right, r.bottom
+        );
+    }
+    if page.images.len() > MAX_IMAGES {
+        let _ = writeln!(
+            notes,
+            "{} more images: render the whole page.",
+            page.images.len() - MAX_IMAGES
+        );
+    }
+    notes
 }
 
 /// Khung tên của các trang bản vẽ trong một lần đọc. Khung có phần in sẵn giống nhau ở mọi trang,
@@ -189,12 +218,12 @@ mod tests {
     use super::*;
 
     fn page(n: usize, kind: PageKind, text: &str) -> PageText {
-        PageText { page: n, kind, text: text.into(), corner: String::new() }
+        PageText { page: n, kind, text: text.into(), corner: String::new(), images: vec![] }
     }
 
     fn drawing(n: usize, name: &str, code: &str) -> PageText {
         let corner = format!("LOẠI BẢN VẼ:\nTÊN BẢN VẼ:\nTHIẾT KẾ CƠ SỞ\n{name}\n{code}\nKS. NGUYỄN VĂN A\nD.A\n43200");
-        PageText { page: n, kind: PageKind::Drawing, text: "D.1\nD.2".into(), corner }
+        PageText { page: n, kind: PageKind::Drawing, text: "D.1\nD.2".into(), corner, images: vec![] }
     }
 
     #[test]
@@ -212,7 +241,7 @@ mod tests {
 
     #[test]
     fn pages_without_trustworthy_text_point_to_render() {
-        let text = describe(&[page(1, PageKind::Text, "Xin chào"), page(2, PageKind::Scan, ""), page(3, PageKind::Text, &"\u{FFFD}".repeat(40))], 3, 5000);
+        let text = describe(&[page(1, PageKind::Text, "Xin chào"), page(2, PageKind::Scan, ""), page(3, PageKind::Text, &"\u{FFFD}".repeat(40))], 3, 5000, false);
         assert!(text.contains("== page 1/3 (text) ==\nXin chào"));
         assert!(text.contains("page 2/3 (scan)") && text.contains("use render"));
         assert!(text.contains("garbled text"));
@@ -221,7 +250,7 @@ mod tests {
     #[test]
     fn the_first_drawing_is_printed_in_full_and_later_ones_only_where_they_differ() {
         let pages = [drawing(9, "MẶT BẰNG DẦM SÀN - TẦNG 2", "KC-TC-03.01"), drawing(10, "MẶT BẰNG DẦM SÀN - TẦNG 3", "KC-TC-03.02"), drawing(11, "MẶT BẰNG DẦM SÀN - TẦNG 4", "KC-TC-03.03")];
-        let text = describe(&pages, 171, 20_000);
+        let text = describe(&pages, 171, 20_000, false);
         // trang tham chiếu: in đủ, có cả phần in sẵn
         assert!(text.contains("TÊN BẢN VẼ: / THIẾT KẾ CƠ SỞ / MẶT BẰNG DẦM SÀN - TẦNG 2 / KC-TC-03.01"));
         // trang sau: chỉ chỗ khác, nói rõ giống trang nào, và không lặp phần in sẵn
@@ -234,24 +263,40 @@ mod tests {
 
     #[test]
     fn a_drawing_unlike_the_reference_is_printed_in_full_and_a_lone_one_too() {
-        let cover = PageText { page: 1, kind: PageKind::Drawing, text: String::new(), corner: "CÔNG TY CỔ PHẦN\nHỒ SƠ THIẾT KẾ THI CÔNG".into() };
+        let cover = PageText { page: 1, kind: PageKind::Drawing, text: String::new(), corner: "CÔNG TY CỔ PHẦN\nHỒ SƠ THIẾT KẾ THI CÔNG".into(), images: vec![] };
         let pages = [cover, drawing(3, "CỘT TẦNG 1", "KC-TC-02.01"), drawing(4, "CỘT TẦNG 2", "KC-TC-02.02")];
-        let text = describe(&pages, 50, 20_000);
+        let text = describe(&pages, 50, 20_000, false);
         assert!(text.contains("Title block (bottom right): CÔNG TY CỔ PHẦN / HỒ SƠ THIẾT KẾ THI CÔNG\n"));
         assert!(text.contains("⟨same as page 3, differs⟩ CỘT TẦNG 2 / KC-TC-02.02"));
-        let alone = describe(&[drawing(7, "CỘT TẦNG 7", "KC-TC-02.07")], 50, 20_000);
+        let alone = describe(&[drawing(7, "CỘT TẦNG 7", "KC-TC-02.07")], 50, 20_000, false);
         assert!(alone.contains("LOẠI BẢN VẼ: / TÊN BẢN VẼ:") && !alone.contains("⟨same"));
     }
 
     #[test]
     fn an_identical_frame_is_just_marked_as_the_same() {
-        let text = describe(&[drawing(5, "A TẦNG 1", "KC-TC-1"), drawing(6, "A TẦNG 1", "KC-TC-1")], 9, 20_000);
+        let text = describe(&[drawing(5, "A TẦNG 1", "KC-TC-1"), drawing(6, "A TẦNG 1", "KC-TC-1")], 9, 20_000, false);
         assert!(text.contains("⟨same as page 5⟩\n"));
     }
 
     #[test]
+    fn images_are_listed_before_the_text_even_when_it_is_cut() {
+        let mut p = page(3, PageKind::Text, &"a ".repeat(600));
+        p.images = vec![crate::model::Region { left: 0.5, top: 0.04, right: 0.86, bottom: 0.88 }; 10];
+        let text = describe(&[p], 9, 900, false);
+        assert!(text.contains("== page 3/9 (text) ==\nImage (its text is NOT below): render page 3 region [0.50, 0.04, 0.86, 0.88]\n"));
+        assert!(text.contains("2 more images"));
+    }
+
+    #[test]
+    fn all_text_shows_the_labels_of_a_drawing() {
+        let pages = [drawing(20, "MẶT CẮT 1-1", "KT02-01")];
+        assert!(!describe(&pages, 100, 5000, false).contains("D.1"));
+        assert!(describe(&pages, 100, 5000, true).contains("== page 20/100 (drawing) ==\nD.1\nD.2\n"));
+    }
+
+    #[test]
     fn long_output_is_cut_and_says_where_to_continue() {
-        let text = describe(&[page(1, PageKind::Text, &"a ".repeat(400)), page(2, PageKind::Text, "b")], 2, 500);
+        let text = describe(&[page(1, PageKind::Text, &"a ".repeat(400)), page(2, PageKind::Text, "b")], 2, 500, false);
         assert!(text.chars().count() < 700);
         assert!(text.contains("continue from page"));
     }

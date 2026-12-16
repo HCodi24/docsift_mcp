@@ -49,7 +49,7 @@ Lõi **không được có quy tắc riêng cho một file hay một ngành**. Q
 3. (tạm xong, dạng đơn giản) Bảng: ghép theo hàng bằng `layout`; chưa nhận diện đường kẻ, chưa xuất bảng markdown, chưa xử lý ô gộp.
 4. Chia vùng tự động, nhiều cột, bảng không kẻ viền.
 5. OCR tiếng Việt.
-6. Định dạng khác (Excel, Word, PowerPoint).
+6. Định dạng khác: Word xong; Excel, PowerPoint chưa.
 
 ## Đo chất lượng
 
@@ -59,17 +59,10 @@ Mỗi lần sửa, chạy lại cả bộ và ghi hai số: **tỷ lệ trả l�
 
 File mẫu có thể chứa thông tin riêng: **không commit vào repo** nếu chưa được phép.
 
-## Thư viện đang cân nhắc
+## Chưa làm
 
-| Việc | Thư viện | Ghi chú |
-|---|---|---|
-| Đọc và dựng ảnh PDF | `pdfium-render` | Cần `pdfium.dll` đi kèm hoặc liên kết tĩnh |
-| Excel | `calamine` | Giai đoạn sau |
-
-## Chưa kiểm chứng
-
-- Chưa thử `pdfium-render`: tiếng Việt, chữ viết dọc, tốc độ dựng ảnh.
-- Nhận diện bảng có lẽ phải tự viết trong Rust. Đây là rủi ro lớn nhất.
-- Chưa thử ảnh trả từ MCP qua Claude CLI hay Codex CLI.
-- Chưa khảo sát các PDF MCP server đã có.
-- Mẫu đầu ra mới được mô phỏng bằng Python (`pdfplumber`) trên **một** bộ bản vẽ kết cấu, phần lớn loại trang và vùng được gán tay.
+- **OCR:** trang scan chỉ xem được bằng ảnh.
+- **Bảng:** `layout` chỉ ghép chữ theo hàng; chưa nhận đường kẻ, chưa xử lý ô gộp. Đây vẫn là phần khó nhất.
+- **Excel và các dạng khác:** mới có PDF và Word `.docx`. Excel dự định dùng `calamine`.
+- **Chưa kiểm:** chữ viết dọc; Claude CLI có nhận được ảnh từ `render` không; Mac và Linux.
+- **Chưa khảo sát** các PDF MCP server đã có.

@@ -3,7 +3,7 @@
 MCP server viết bằng Rust, giúp AI đọc tài liệu **dễ hiểu và tốn ít token nhất**.
 Giai đoạn đầu chỉ làm PDF; sau này thêm Word, Excel và các dạng khác.
 
-Trạng thái: **chạy được với PDF, bản thử nghiệm.** Chưa có OCR, chưa có dạng file khác ngoài PDF, chưa có bộ mẫu và bài đo chính thức.
+Trạng thái: **chạy được với PDF và Word `.docx`, bản thử nghiệm.** Word không có số trang, nên "trang" là một phần cắt theo tiêu đề; không dựng ảnh trang. Đầu/chân trang (ở phần 1), chú thích và số thứ tự tự động đã đọc; ảnh nhúng xem bằng `render image=N`, lưu bằng `export_images`. Chưa có OCR, chưa có dạng file khác, chưa có bộ mẫu và bài đo chính thức.
 
 Biến môi trường:
 
@@ -39,7 +39,8 @@ Lõi **không được có quy tắc riêng cho một file hay một ngành**. Q
 |---|---|---|
 | `info` | `path` | Số trang, khổ giấy, tiêu đề, mục lục bookmark, **loại từng đoạn trang** (văn bản, scan, bản vẽ, hình, trống) |
 | `search` | `path`, `query`, `max_hits?` | Trang, **vùng** (đưa thẳng vào `render`) và đoạn chữ quanh kết quả |
-| `read` | `path`, `pages?` ("3" hoặc "2-5"), `layout?`, `all_text?`, `offset?`, `max_chars?` | Chữ đã dọn gọn. Scan/hỏng mã hóa thì báo dùng `render`; bản vẽ chỉ trả khung tên, `all_text=true` trả mọi chữ (mất vị trí). `layout=true` ghép theo hàng, ô cách bằng ` | ` (bảng) |
+| `export_images` | `path`, `pages`, `out_dir` | Lưu ảnh gốc nhúng trong trang PDF ra file (không phải để AI đọc). Chỉ ghi trong thư mục được phép, không ghi đè |
+| `read` | `path`, `pages?` ("3", "2-5" hoặc "1,5,12-13"), `layout?`, `all_text?`, `offset?`, `max_chars?` | Chữ đã dọn gọn. Scan/hỏng mã hóa thì báo dùng `render`; bản vẽ chỉ trả khung tên, `all_text=true` trả mọi chữ (mất vị trí). `layout=true` ghép theo hàng, ô cách bằng ` | ` (bảng) |
 | `render` | `path`, `page`, `region?`, `max_side?` | Ảnh cả trang hoặc một vùng |
 
 Đã làm khác bản thiết kế ban đầu: chưa có mã vùng (`h1`, `b1`), vì `search` đã trả vùng chính xác; phân loại trang chỉ theo số đo chung (lượng chữ, số đối tượng vẽ, diện tích ảnh), không có quy tắc riêng cho loại file nào.

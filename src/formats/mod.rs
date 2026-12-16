@@ -1,15 +1,35 @@
 //! Mỗi dạng file một thư mục con. Thêm dạng mới = thêm thư mục, không sửa `mcp` hay `tools`.
+mod docx;
 mod pdf;
 
 use crate::model::{DocInfo, Hit, PageText, Region, Rendered};
+pub use pdf::ImageReport;
 use std::path::Path;
 
 /// Dựng ảnh một trang (số trang tính từ 1) hoặc một vùng của nó; cạnh dài của ảnh khoảng `target` điểm ảnh.
 pub fn render(path: &Path, page: usize, region: Region, target: u32) -> Result<Rendered, String> {
     match extension(path).as_deref() {
         Some("pdf") => pdf::render(path, page, region, target),
+        Some("docx") => Err("Word files have no page images: use read, and render with image=N for a picture".into()),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
+    }
+}
+
+/// Ảnh nhúng số `number` của file Word (PDF thì dùng `render` theo vùng).
+pub fn embedded_image(path: &Path, number: usize, target: u32) -> Result<Rendered, String> {
+    match extension(path).as_deref() {
+        Some("docx") => docx::view(path, number, target),
+        _ => Err("image= is only for Word .docx; for PDF use page and region".into()),
+    }
+}
+
+/// Lưu ảnh gốc nhúng trong các trang vào `dir`.
+pub fn export_images(path: &Path, ranges: &[(usize, usize)], dir: &Path) -> Result<ImageReport, String> {
+    match extension(path).as_deref() {
+        Some("pdf") => pdf::export_images(path, ranges, dir),
+        Some("docx") => docx::export(path, ranges, dir),
+        _ => Err("Pictures can only be exported from PDF or .docx".into()),
     }
 }
 
@@ -24,6 +44,7 @@ fn extension(path: &Path) -> Option<String> {
 pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
     match extension(path).as_deref() {
         Some("pdf") => pdf::info(path, bytes),
+        Some("docx") => docx::info(path, bytes),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
     }
@@ -39,6 +60,8 @@ pub fn read(
 ) -> Result<(Vec<PageText>, usize), String> {
     match extension(path).as_deref() {
         Some("pdf") => pdf::read(path, from, to, by_rows),
+        // bảng Word đã ra theo hàng sẵn
+        Some("docx") => docx::read(path, from, to),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
     }
@@ -52,6 +75,7 @@ pub fn search(
 ) -> Result<(Vec<Hit>, usize, bool), String> {
     match extension(path).as_deref() {
         Some("pdf") => pdf::search(path, query, max_hits),
+        Some("docx") => docx::search(path, query, max_hits),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
     }

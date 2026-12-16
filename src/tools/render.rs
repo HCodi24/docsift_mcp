@@ -17,19 +17,20 @@ impl Tool for Render {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "render",
-            description: "View an image of a page or a region of it. Use when text is not enough (drawings, diagrams, doubtful figures). Images cost tokens: crop to the region you need instead of the whole page.",
+            description: "View an image of a page or a region of it, or (Word .docx) an embedded picture by the number `read` shows as [image N]. Use when text is not enough (drawings, diagrams, doubtful figures). Images cost tokens: crop to the region you need instead of the whole page.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Full path to the file"},
                     "page": {"type": "integer", "minimum": 1, "description": "Page number, from 1"},
+                    "image": {"type": "integer", "minimum": 1, "description": "Word .docx only: the picture number from [image N]. Use instead of page."},
                     "region": {
                         "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
                         "description": "Region to view [left, top, right, bottom], each 0 to 1 from the top-left corner of the page. Omit for the whole page."
                     },
                     "max_side": {"type": "integer", "minimum": MIN_SIDE, "maximum": MAX_SIDE, "description": format!("Long side of the image in pixels (default {DEFAULT_SIDE}). Larger is clearer and costs more tokens.")}
                 },
-                "required": ["path", "page"],
+                "required": ["path"],
             }),
             read_only: true,
         }
@@ -45,14 +46,19 @@ impl Tool for Render {
 
 fn run(args: &Value) -> Result<ToolOutput, String> {
     let path = args["path"].as_str().ok_or("Missing parameter: path")?;
+    if let Some(number) = args["image"].as_u64() {
+        let side = side_of(args);
+        let (file, _) = security::readable_file(path)?;
+        let image = formats::embedded_image(&file, number as usize, side)?;
+        let caption = format!("image {number}/{}, {}x{} px", image.pages, image.width, image.height);
+        return Ok(with_image(caption, image.png));
+    }
     let page = args["page"]
         .as_u64()
         .filter(|p| *p >= 1)
         .ok_or("Missing parameter: page (integer from 1)")? as usize;
     let region = parse_region(&args["region"])?;
-    let side = args["max_side"].as_u64().map_or(DEFAULT_SIDE, |s| {
-        s.clamp(MIN_SIDE as u64, MAX_SIDE as u64) as u32
-    });
+    let side = side_of(args);
     let (file, _) = security::readable_file(path)?;
     let image = formats::render(&file, page, region, side)?;
     let area = if region == Region::WHOLE {
@@ -63,19 +69,27 @@ fn run(args: &Value) -> Result<ToolOutput, String> {
             region.left, region.top, region.right, region.bottom
         )
     };
-    Ok(ToolOutput {
+    let caption = format!("page {page}/{}, {area}, image {}x{} px", image.pages, image.width, image.height);
+    Ok(with_image(caption, image.png))
+}
+
+fn side_of(args: &Value) -> u32 {
+    args["max_side"].as_u64().map_or(DEFAULT_SIDE, |s| {
+        s.clamp(MIN_SIDE as u64, MAX_SIDE as u64) as u32
+    })
+}
+
+fn with_image(caption: String, png: Vec<u8>) -> ToolOutput {
+    ToolOutput {
         content: vec![
-            Content::Text(format!(
-                "page {page}/{}, {area}, image {}x{} px",
-                image.pages, image.width, image.height
-            )),
+            Content::Text(caption),
             Content::Image {
-                bytes: image.png,
+                bytes: png,
                 mime: "image/png",
             },
         ],
         is_error: false,
-    })
+    }
 }
 
 fn parse_region(value: &Value) -> Result<Region, String> {

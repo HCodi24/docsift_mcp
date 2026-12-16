@@ -8,6 +8,8 @@ mod render;
 mod search;
 mod sheets;
 mod view;
+mod images;
+pub use images::{export as export_images, Report as ImageReport};
 mod vni;
 
 pub use read::read;

@@ -26,12 +26,12 @@ impl Tool for Read {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "read",
-            description: "Read the text of one or more pages, cleaned. Scanned, drawing and garbled pages are flagged so you can use `render` instead of reading junk text.",
+            description: "Read the text of one or more pages, cleaned. Scanned, drawing and garbled pages are flagged so you can use `render` instead of reading junk text. Word .docx also works: a \"page\" is a section in reading order (see the outline in info).",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Full path to the file"},
-                    "pages": {"type": "string", "description": format!("Pages to read: \"3\" or \"2-5\" (at most {MAX_PAGES} per call). Default \"1\".")},
+                    "pages": {"type": "string", "description": format!("Pages to read: \"3\", \"2-5\" or \"1,5,12-13\" (at most {MAX_PAGES} per call; ask for all the pages you need in one call). Default \"1\".")},
                     "layout": {"type": "boolean", "description": "true: join text by row, cells separated by \" | \". Use for pages with tables; not for multi-column prose."},
                     "all_text": {"type": "boolean", "description": "true: on drawing pages return all their text (labels, levels, dimensions), not just the title block. Positions are lost and it costs more tokens; use when you cannot view `render` images. Combine with layout=true."},
                     "offset": {"type": "integer", "minimum": 0, "description": "Skip this many characters of the first page. Use the value from the \"cut\" note, with the same layout/all_text."},
@@ -53,38 +53,57 @@ impl Tool for Read {
 
 fn run(args: &Value) -> Result<String, String> {
     let path = args["path"].as_str().ok_or("Missing parameter: path")?;
-    let (from, to) = parse_pages(args["pages"].as_str().unwrap_or("1"))?;
+    let ranges = parse_pages(args["pages"].as_str().unwrap_or("1"))?;
     let limit = args["max_chars"]
         .as_u64()
         .map_or(DEFAULT_CHARS, |n| (n as usize).clamp(500, MAX_CHARS));
     let (file, _) = security::readable_file(path)?;
     let by_rows = args["layout"].as_bool().unwrap_or(false);
-    let (pages, total) = formats::read(&file, from, to, by_rows)?;
+    // shortcut: mỗi dải mở lại file một lần; cho formats::read nhận danh sách khi file lớn thấy chậm.
+    let (mut pages, mut total) = (Vec::new(), 0);
+    for (from, to) in ranges {
+        let (found, count) = formats::read(&file, from, to, by_rows)?;
+        pages.extend(found);
+        total = count;
+    }
     let all_text = args["all_text"].as_bool().unwrap_or(false);
     let offset = args["offset"].as_u64().unwrap_or(0) as usize;
     Ok(describe(&pages, total, limit, all_text, offset))
 }
 
-/// "3" -> (3,3); "2-5" -> (2,5).
-fn parse_pages(spec: &str) -> Result<(usize, usize), String> {
-    let bad = || format!("Cannot parse pages: \"{spec}\" (e.g. \"3\" or \"2-5\")");
-    let (a, b) = spec
-        .trim()
-        .split_once('-')
-        .unwrap_or((spec.trim(), spec.trim()));
-    let from: usize = a.trim().parse().map_err(|_| bad())?;
-    let to: usize = b.trim().parse().map_err(|_| bad())?;
-    if from == 0 || to < from {
-        return Err(bad());
+/// "3" -> [(3,3)]; "5,1-2,6" -> [(1,2),(5,6)]: xếp tăng dần, gộp trang trùng và liền nhau.
+pub(super) fn parse_pages(spec: &str) -> Result<Vec<(usize, usize)>, String> {
+    let bad = || format!("Cannot parse pages: \"{spec}\" (e.g. \"3\", \"2-5\" or \"1,5,12-13\")");
+    let mut wanted = std::collections::BTreeSet::new();
+    for part in spec.split(',') {
+        let (a, b) = part.split_once('-').unwrap_or((part, part));
+        let from: usize = a.trim().parse().map_err(|_| bad())?;
+        let to: usize = b.trim().parse().map_err(|_| bad())?;
+        if from == 0 || to < from {
+            return Err(bad());
+        }
+        // chặn trước khi duyệt, để dải khổng lồ không chiếm bộ nhớ
+        if to - from < MAX_PAGES {
+            wanted.extend(from..=to);
+        }
+        if to - from >= MAX_PAGES || wanted.len() > MAX_PAGES {
+            return Err(format!("At most {MAX_PAGES} pages per call, read in batches"));
+        }
     }
-    if to - from + 1 > MAX_PAGES {
-        return Err(format!(
-            "At most {MAX_PAGES} pages per call, read in batches"
-        ));
-    }
-    Ok((from, to))
+    Ok(ranges(wanted.into_iter()))
 }
 
+/// Gộp các trang (đã xếp tăng dần) thành dải liền nhau.
+fn ranges(pages: impl Iterator<Item = usize>) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for n in pages {
+        match out.last_mut() {
+            Some(last) if last.1 + 1 == n => last.1 = n,
+            _ => out.push((n, n)),
+        }
+    }
+    out
+}
 
 fn describe(pages: &[PageText], total: usize, limit: usize, all_text: bool, offset: usize) -> String {
     let titles = Titles::of(pages);
@@ -115,11 +134,14 @@ fn describe(pages: &[PageText], total: usize, limit: usize, all_text: bool, offs
         if out.chars().count() + section.chars().count() > limit {
             let room = limit.saturating_sub(out.chars().count());
             out.extend(section.chars().take(room));
-            let last = pages.last().map_or(page.page, |p| p.page);
+            let rest: Vec<String> = ranges(pages[index..].iter().map(|p| p.page))
+                .into_iter()
+                .map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") })
+                .collect();
             let _ = write!(
                 out,
-                "\n[cut at {limit} chars; continue with pages=\"{}-{last}\", offset={}]\n",
-                page.page,
+                "\n[cut at {limit} chars; continue with pages=\"{}\", offset={}]\n",
+                rest.join(","),
                 skip + room.saturating_sub(header)
             );
             return out;
@@ -245,8 +267,10 @@ mod tests {
 
     #[test]
     fn page_specs_are_parsed_and_bounded() {
-        assert_eq!(parse_pages("3"), Ok((3, 3)));
-        assert_eq!(parse_pages(" 2 - 5 "), Ok((2, 5)));
+        assert_eq!(parse_pages("3"), Ok(vec![(3, 3)]));
+        assert_eq!(parse_pages(" 2 - 5 "), Ok(vec![(2, 5)]));
+        assert_eq!(parse_pages("12-13, 1,5,13,2"), Ok(vec![(1, 2), (5, 5), (12, 13)]));
+        assert!(parse_pages("1-15,30-40").is_err() && parse_pages("1,").is_err() && parse_pages("1-999999999").is_err());
         assert!(parse_pages("0").is_err() && parse_pages("5-2").is_err() && parse_pages("a").is_err());
         assert!(parse_pages("1-21").is_err());
     }
@@ -331,5 +355,7 @@ mod tests {
         let text = describe(&[page(1, PageKind::Text, &"a ".repeat(400)), page(2, PageKind::Text, "b")], 2, 500, false, 0);
         assert!(text.chars().count() < 700);
         assert!(text.contains("continue with pages=\"1-2\", offset=500]"));
+        let gaps = describe(&[page(1, PageKind::Text, &"a ".repeat(400)), page(5, PageKind::Text, "b"), page(6, PageKind::Text, "c")], 9, 500, false, 0);
+        assert!(gaps.contains("continue with pages=\"1,5-6\", offset=500]"));
     }
 }

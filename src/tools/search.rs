@@ -2,7 +2,7 @@
 use crate::{
     formats,
     mcp::{Tool, ToolOutput, ToolSpec},
-    model::Hit,
+    model::{Hit, Region},
     security,
 };
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ impl Tool for Search {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "search",
-            description: "Find a phrase in the whole file (case-insensitive). Each hit has the page, a region [left,top,right,bottom] to pass straight to `render`, and the text around it. Only finds text on pages that have a text layer.",
+            description: "Find a phrase in the whole file (case-insensitive). Each hit has the page, a region [left,top,right,bottom] to pass straight to `render`, and the text around it. Only finds text on pages that have a text layer. For Word .docx a \"page\" is a section and there is no region.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -70,16 +70,16 @@ fn describe(query: &str, hits: &[Hit], total: usize, more: bool) -> String {
     );
     for hit in hits {
         let r = hit.region;
-        let _ = writeln!(
-            out,
-            "- page {} region [{:.2}, {:.2}, {:.2}, {:.2}]: {}",
-            hit.page,
-            r.left,
-            r.top,
-            r.right,
-            r.bottom,
-            snippet(&hit.snippet)
-        );
+        // Dạng file không có vị trí trên trang (Word) thì bỏ phần vùng.
+        let region = if r == Region::WHOLE {
+            String::new()
+        } else {
+            format!(
+                " region [{:.2}, {:.2}, {:.2}, {:.2}]",
+                r.left, r.top, r.right, r.bottom
+            )
+        };
+        let _ = writeln!(out, "- page {}{region}: {}", hit.page, snippet(&hit.snippet));
     }
     out
 }
@@ -99,7 +99,6 @@ fn snippet(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Region;
 
     #[test]
     fn hits_show_page_region_and_a_short_one_line_snippet() {

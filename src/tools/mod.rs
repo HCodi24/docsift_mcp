@@ -1,5 +1,6 @@
-//! Các công cụ MCP, mỗi công cụ một file: `info`, `read`, `render`, `search`.
+//! Các công cụ MCP, mỗi công cụ một file: `info`, `read`, `render`, `search`, `export_images`.
 //! Công cụ làm việc qua giao diện chung của `formats`, không gọi thẳng PDF.
+mod export_images;
 mod info;
 mod read;
 mod render;
@@ -14,5 +15,6 @@ pub fn all() -> Vec<Box<dyn Tool>> {
         Box::new(read::Read),
         Box::new(render::Render),
         Box::new(search::Search),
+        Box::new(export_images::ExportImages),
     ]
 }

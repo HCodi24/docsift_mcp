@@ -18,7 +18,7 @@ impl Tool for Info {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "info",
-            description: "Overview of a document (page count, paper size, title, bookmark outline, page kinds, and for drawing sets a table of page | code | name of every sheet). Call first: for \"which page is drawing X\" or \"what is on page N\" the table answers without reading pages.",
+            description: "Overview of a PDF or Word .docx file (page count, paper size, title, bookmark outline, page kinds, and for drawing sets a table of page | code | name of every sheet). Call first: for \"which page is drawing X\" or \"what is on page N\" the table answers without reading pages.",
             schema: json!({
                 "type": "object",
                 "properties": {"path": {"type": "string", "description": "Full path to the file, e.g. C:\\Users\\a\\report.pdf"}},
@@ -47,9 +47,11 @@ fn file_name(path: &str) -> String {
 
 fn describe(name: &str, info: &DocInfo) -> String {
     let mut text = format!(
-        "file: {name} | {} | {} pages | {:.1} MB\n",
+        "file: {name} | {} | {} {} | {:.1} MB\n",
         info.format,
         info.pages,
+        // Word không có trang cố định
+        if info.format == "DOCX" { "sections (use as pages)" } else { "pages" },
         info.bytes as f64 / 1_048_576.0
     );
     if !info.sizes.is_empty() {

@@ -4,6 +4,9 @@ use std::io::{self, BufRead, Write};
 
 const DEFAULT_PROTOCOL: &str = "2024-11-05";
 
+/// Gửi lúc khởi tạo, để model biết khi nào nên chọn docsift thay vì tự viết script.
+const INSTRUCTIONS: &str = "Use docsift for PDF and Word .docx files instead of writing scripts or installing libraries: info/search/read for text, render to look at a page, export_images when the user wants the pictures inside a document saved as files.";
+
 /// Đọc từng dòng JSON từ stdin, ghi trả lời ra stdout. Stdout chỉ dành cho giao thức.
 pub fn serve(tools: &[Box<dyn Tool>]) -> io::Result<()> {
     let mut out = io::stdout().lock();
@@ -35,6 +38,7 @@ pub(super) fn handle(tools: &[Box<dyn Tool>], line: &str) -> Option<String> {
                 "protocolVersion": params["protocolVersion"].as_str().unwrap_or(DEFAULT_PROTOCOL),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "docsift", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": INSTRUCTIONS,
             }),
         ),
         "ping" => success(id, json!({})),

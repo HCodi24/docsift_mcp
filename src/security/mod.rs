@@ -2,7 +2,7 @@
 //! Nội dung tài liệu là dữ liệu không tin cậy.
 use std::path::{Path, PathBuf};
 
-/// Biến môi trường liệt kê thư mục được đọc, cách nhau như PATH (Windows `;`). Không đặt = đọc được mọi nơi.
+/// Biến môi trường liệt kê thư mục được đọc và ghi, cách nhau như PATH (Windows `;`). Không đặt = đọc được mọi nơi.
 pub const ROOTS_ENV: &str = "DOCSIFT_ROOTS";
 
 /// Kiểm tra đường dẫn AI đưa vào: phải tuyệt đối, là file có thật, và nằm trong thư mục được phép (nếu có đặt).
@@ -38,9 +38,45 @@ fn check(arg: &str, roots: Option<&[PathBuf]>) -> Result<(PathBuf, u64), String>
     Ok((path.to_path_buf(), meta.len()))
 }
 
+/// Thư mục để ghi vào: tuyệt đối, không có `..`, nằm trong thư mục được phép; chưa có thì tạo.
+pub fn writable_dir(arg: &str) -> Result<PathBuf, String> {
+    let roots = std::env::var_os(ROOTS_ENV).map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
+    make_dir(arg, roots.as_deref())
+}
+
+fn make_dir(arg: &str, roots: Option<&[PathBuf]>) -> Result<PathBuf, String> {
+    let path = Path::new(arg);
+    if !path.is_absolute() || path.components().any(|c| c == std::path::Component::ParentDir) {
+        return Err(format!("Absolute folder path without \"..\" required, got: {arg}"));
+    }
+    if let Some(roots) = roots {
+        // Xét phần đã có sẵn (đã gỡ liên kết tắt) trước khi tạo, để không tạo gì bên ngoài.
+        let existing = path.ancestors().find_map(|a| a.canonicalize().ok());
+        if !existing.is_some_and(|real| roots.iter().filter_map(|r| r.canonicalize().ok()).any(|r| real.starts_with(r))) {
+            return Err(format!("Folder is outside the allowed folders: {arg}"));
+        }
+    }
+    std::fs::create_dir_all(path).map_err(|e| format!("Cannot create folder {arg}: {e}"))?;
+    Ok(path.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_are_only_made_inside_the_allowed_ones() {
+        let base = std::env::temp_dir().join(format!("docsift-test-{}", std::process::id()));
+        let inside = base.join("cho-phep");
+        std::fs::create_dir_all(&inside).unwrap();
+        let roots = [inside.clone()];
+        assert!(make_dir(&inside.join("moi").to_string_lossy(), Some(&roots)).unwrap().is_dir());
+        assert!(make_dir(&base.join("ngoai").to_string_lossy(), Some(&roots)).is_err());
+        assert!(make_dir(&inside.join("..").join("ne").to_string_lossy(), Some(&roots)).is_err());
+        assert!(make_dir("tuong/doi", None).is_err());
+        assert!(!base.join("ngoai").exists() && !base.join("ne").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn only_existing_absolute_files_pass() {

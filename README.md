@@ -86,7 +86,7 @@ cargo build --release
 
 Chép `pdfium.dll` vào `target\release\`. Chạy test: `cargo test`.
 
-Phát hành bản mới: `.\scripts\release.cmd 0.1.1 "Mô tả thay đổi"`. Script sửa version, test, commit, push và đẩy tag; GitHub Actions tự build và tạo Release.
+Phát hành bản mới: `.\scripts\release.cmd "Mô tả thay đổi"`. Script tự cộng 1 vào số cuối của version (hoặc thêm `-Version 0.2.0`), test, commit, push và đẩy tag; GitHub Actions tự build và tạo Release.
 
 ## Giấy phép
 

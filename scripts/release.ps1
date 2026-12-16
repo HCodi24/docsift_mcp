@@ -1,8 +1,9 @@
 ﻿# Phát hành bản mới: sửa version, test, commit, push, gắn tag. GitHub Actions lo phần build và tạo Release.
-#   .\scripts\release.cmd 0.1.1 "Mô tả thay đổi"
+#   .\scripts\release.cmd "Mô tả thay đổi"                 -> số cuối của version tự cộng 1
+#   .\scripts\release.cmd "Mô tả thay đổi" -Version 0.2.0  -> tự chọn số
 param(
-    [Parameter(Mandatory)][string]$Version,
-    [string]$Message
+    [string]$Message,
+    [string]$Version
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
@@ -13,6 +14,11 @@ function Invoke-Step {
     if ($LASTEXITCODE -ne 0) { throw "Lệnh lỗi: $($args -join ' ')" }
 }
 
+$toml = Join-Path (Get-Location) 'Cargo.toml'
+if (-not $Version) {
+    if ([IO.File]::ReadAllText($toml) -notmatch '(?m)^version = "(\d+)\.(\d+)\.(\d+)"') { throw 'Không đọc được version trong Cargo.toml.' }
+    $Version = "$($Matches[1]).$($Matches[2]).$([int]$Matches[3] + 1)"
+}
 $Version = $Version -replace '^v', ''
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version phải dạng 0.1.1, nhận được: $Version" }
 $tag = "v$Version"
@@ -27,7 +33,6 @@ Write-Host "Sẽ phát hành $tag CÔNG KHAI, gồm các file đang thay đổi 
 git status --short
 if ((Read-Host 'Tiếp tục? (y/n)') -ne 'y') { Write-Host 'Đã hủy, chưa đổi gì.'; exit }
 
-$toml = Join-Path (Get-Location) 'Cargo.toml'
 $old = [IO.File]::ReadAllText($toml)
 $oldLock = [IO.File]::ReadAllText("$toml/../Cargo.lock")
 [IO.File]::WriteAllText($toml, ([regex]'(?m)^version = "[^"]*"').Replace($old, "version = `"$Version`"", 1))

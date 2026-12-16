@@ -77,6 +77,18 @@ fn images_are_sent_as_base64_with_their_mime_type() {
 }
 
 #[test]
+fn long_text_is_cut_under_the_app_limit_and_says_so() {
+    let Content::Text(text) = &ToolOutput::text("ố".repeat(30_000)).content[0] else {
+        panic!("not text");
+    };
+    assert!(text.chars().count() < 20_000 && text.ends_with("use search)]"));
+    let Content::Text(short) = &ToolOutput::text("ngắn").content[0] else {
+        panic!("not text");
+    };
+    assert_eq!(short, "ngắn");
+}
+
+#[test]
 fn bad_input_gets_protocol_errors() {
     let tools: Vec<Box<dyn Tool>> = vec![Box::new(Echo)];
     let broken: Value = serde_json::from_str(&handle(&tools, "{khong phai json").unwrap()).unwrap();

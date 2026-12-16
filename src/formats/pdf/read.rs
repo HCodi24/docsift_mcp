@@ -1,5 +1,5 @@
 //! Lấy chữ của các trang và loại từng trang.
-use super::{classify, layout, library, view::View};
+use super::{classify, layout, library, view::View, vni};
 use crate::model::{PageText, Region};
 use pdfium_render::prelude::*;
 use std::path::Path;
@@ -31,11 +31,11 @@ pub fn read(
         let text = if by_rows {
             layout::page_rows(&page)
         } else {
-            page.text().map(|t| t.all()).unwrap_or_default()
+            page.text().map(|t| vni::text_in(&t, None)).unwrap_or_default()
         };
         let corner = page
             .text()
-            .map(|t| t.inside_rect(title_block(&page)))
+            .map(|t| vni::text_in(&t, Some(title_block(&page))))
             .unwrap_or_default();
         out.push(PageText {
             page: number,

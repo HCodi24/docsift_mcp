@@ -8,6 +8,7 @@ mod render;
 mod search;
 mod sheets;
 mod view;
+mod vni;
 
 pub use read::read;
 pub use render::render;
@@ -70,11 +71,14 @@ pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
             eprintln!("trang {} {:?} -> {}", index + 1, features, kind.label());
         }
         if kind == crate::model::PageKind::Drawing {
-            let corner = page.text().map(|t| t.inside_rect(read::title_block(&page))).unwrap_or_default();
+            let corner = page.text().map(|t| vni::text_in(&t, Some(read::title_block(&page)))).unwrap_or_default();
             corners.push((index as usize + 1, corner));
         }
         kinds.push(kind);
     }
+
+    let mut sheets = sheets::find(&corners);
+    sheets::name_from_outline(&mut sheets, &outline);
 
     Ok(DocInfo {
         format: "PDF",
@@ -85,7 +89,7 @@ pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
         outline,
         outline_cut: cut,
         kinds: kind_runs(&kinds),
-        sheets: sheets::find(&corners),
+        sheets,
     })
 }
 

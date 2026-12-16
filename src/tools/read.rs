@@ -11,7 +11,8 @@ use std::fmt::Write;
 const MAX_PAGES: usize = 20;
 const MAX_IMAGES: usize = 8;
 const DEFAULT_CHARS: usize = 12_000;
-const MAX_CHARS: usize = 40_000;
+// Dưới trần chung của kết quả, để câu "continue from page" không bị cắt mất.
+const MAX_CHARS: usize = 19_000;
 /// Từ ngần này ký tự lỗi trở lên thì coi chữ của trang là hỏng mã hóa.
 const GARBLED_RATIO: f32 = 0.2;
 /// Độ dài khung tên được trích cho mỗi trang.
@@ -33,6 +34,7 @@ impl Tool for Read {
                     "pages": {"type": "string", "description": format!("Pages to read: \"3\" or \"2-5\" (at most {MAX_PAGES} per call). Default \"1\".")},
                     "layout": {"type": "boolean", "description": "true: join text by row, cells separated by \" | \". Use for pages with tables; not for multi-column prose."},
                     "all_text": {"type": "boolean", "description": "true: on drawing pages return all their text (labels, levels, dimensions), not just the title block. Positions are lost and it costs more tokens; use when you cannot view `render` images. Combine with layout=true."},
+                    "offset": {"type": "integer", "minimum": 0, "description": "Skip this many characters of the first page. Use the value from the \"cut\" note, with the same layout/all_text."},
                     "max_chars": {"type": "integer", "minimum": 500, "maximum": MAX_CHARS, "description": format!("Output length limit (default {DEFAULT_CHARS}).")}
                 },
                 "required": ["path"],
@@ -59,7 +61,8 @@ fn run(args: &Value) -> Result<String, String> {
     let by_rows = args["layout"].as_bool().unwrap_or(false);
     let (pages, total) = formats::read(&file, from, to, by_rows)?;
     let all_text = args["all_text"].as_bool().unwrap_or(false);
-    Ok(describe(&pages, total, limit, all_text))
+    let offset = args["offset"].as_u64().unwrap_or(0) as usize;
+    Ok(describe(&pages, total, limit, all_text, offset))
 }
 
 /// "3" -> (3,3); "2-5" -> (2,5).
@@ -83,10 +86,10 @@ fn parse_pages(spec: &str) -> Result<(usize, usize), String> {
 }
 
 
-fn describe(pages: &[PageText], total: usize, limit: usize, all_text: bool) -> String {
+fn describe(pages: &[PageText], total: usize, limit: usize, all_text: bool, offset: usize) -> String {
     let titles = Titles::of(pages);
     let mut out = String::new();
-    for page in pages {
+    for (index, page) in pages.iter().enumerate() {
         let body = clean(&page.text);
         let garbled = garbled_ratio(&body) >= GARBLED_RATIO;
         let section = match (page.kind, garbled) {
@@ -101,10 +104,24 @@ fn describe(pages: &[PageText], total: usize, limit: usize, all_text: bool) -> S
             let at = section.find('\n').map_or(section.len(), |i| i + 1);
             section.insert_str(at, &image_notes(page));
         }
+        // Đọc tiếp giữa trang: bỏ phần đã gửi của trang đầu.
+        let skip = if index == 0 { offset } else { 0 };
+        let mut header = 0;
+        if skip > 0 {
+            let top = format!("== page {}/{total} (continued) ==\n", page.page);
+            header = top.chars().count();
+            section = top + &section.chars().skip(skip).collect::<String>();
+        }
         if out.chars().count() + section.chars().count() > limit {
             let room = limit.saturating_sub(out.chars().count());
             out.extend(section.chars().take(room));
-            let _ = write!(out, "\n[cut at {limit} chars; continue from page {}]\n", page.page);
+            let last = pages.last().map_or(page.page, |p| p.page);
+            let _ = write!(
+                out,
+                "\n[cut at {limit} chars; continue with pages=\"{}-{last}\", offset={}]\n",
+                page.page,
+                skip + room.saturating_sub(header)
+            );
             return out;
         }
         out.push_str(&section);
@@ -241,7 +258,7 @@ mod tests {
 
     #[test]
     fn pages_without_trustworthy_text_point_to_render() {
-        let text = describe(&[page(1, PageKind::Text, "Xin chào"), page(2, PageKind::Scan, ""), page(3, PageKind::Text, &"\u{FFFD}".repeat(40))], 3, 5000, false);
+        let text = describe(&[page(1, PageKind::Text, "Xin chào"), page(2, PageKind::Scan, ""), page(3, PageKind::Text, &"\u{FFFD}".repeat(40))], 3, 5000, false, 0);
         assert!(text.contains("== page 1/3 (text) ==\nXin chào"));
         assert!(text.contains("page 2/3 (scan)") && text.contains("use render"));
         assert!(text.contains("garbled text"));
@@ -250,7 +267,7 @@ mod tests {
     #[test]
     fn the_first_drawing_is_printed_in_full_and_later_ones_only_where_they_differ() {
         let pages = [drawing(9, "MẶT BẰNG DẦM SÀN - TẦNG 2", "KC-TC-03.01"), drawing(10, "MẶT BẰNG DẦM SÀN - TẦNG 3", "KC-TC-03.02"), drawing(11, "MẶT BẰNG DẦM SÀN - TẦNG 4", "KC-TC-03.03")];
-        let text = describe(&pages, 171, 20_000, false);
+        let text = describe(&pages, 171, 20_000, false, 0);
         // trang tham chiếu: in đủ, có cả phần in sẵn
         assert!(text.contains("TÊN BẢN VẼ: / THIẾT KẾ CƠ SỞ / MẶT BẰNG DẦM SÀN - TẦNG 2 / KC-TC-03.01"));
         // trang sau: chỉ chỗ khác, nói rõ giống trang nào, và không lặp phần in sẵn
@@ -265,16 +282,16 @@ mod tests {
     fn a_drawing_unlike_the_reference_is_printed_in_full_and_a_lone_one_too() {
         let cover = PageText { page: 1, kind: PageKind::Drawing, text: String::new(), corner: "CÔNG TY CỔ PHẦN\nHỒ SƠ THIẾT KẾ THI CÔNG".into(), images: vec![] };
         let pages = [cover, drawing(3, "CỘT TẦNG 1", "KC-TC-02.01"), drawing(4, "CỘT TẦNG 2", "KC-TC-02.02")];
-        let text = describe(&pages, 50, 20_000, false);
+        let text = describe(&pages, 50, 20_000, false, 0);
         assert!(text.contains("Title block (bottom right): CÔNG TY CỔ PHẦN / HỒ SƠ THIẾT KẾ THI CÔNG\n"));
         assert!(text.contains("⟨same as page 3, differs⟩ CỘT TẦNG 2 / KC-TC-02.02"));
-        let alone = describe(&[drawing(7, "CỘT TẦNG 7", "KC-TC-02.07")], 50, 20_000, false);
+        let alone = describe(&[drawing(7, "CỘT TẦNG 7", "KC-TC-02.07")], 50, 20_000, false, 0);
         assert!(alone.contains("LOẠI BẢN VẼ: / TÊN BẢN VẼ:") && !alone.contains("⟨same"));
     }
 
     #[test]
     fn an_identical_frame_is_just_marked_as_the_same() {
-        let text = describe(&[drawing(5, "A TẦNG 1", "KC-TC-1"), drawing(6, "A TẦNG 1", "KC-TC-1")], 9, 20_000, false);
+        let text = describe(&[drawing(5, "A TẦNG 1", "KC-TC-1"), drawing(6, "A TẦNG 1", "KC-TC-1")], 9, 20_000, false, 0);
         assert!(text.contains("⟨same as page 5⟩\n"));
     }
 
@@ -282,7 +299,7 @@ mod tests {
     fn images_are_listed_before_the_text_even_when_it_is_cut() {
         let mut p = page(3, PageKind::Text, &"a ".repeat(600));
         p.images = vec![crate::model::Region { left: 0.5, top: 0.04, right: 0.86, bottom: 0.88 }; 10];
-        let text = describe(&[p], 9, 900, false);
+        let text = describe(&[p], 9, 900, false, 0);
         assert!(text.contains("== page 3/9 (text) ==\nImage (its text is NOT below): render page 3 region [0.50, 0.04, 0.86, 0.88]\n"));
         assert!(text.contains("2 more images"));
     }
@@ -290,14 +307,29 @@ mod tests {
     #[test]
     fn all_text_shows_the_labels_of_a_drawing() {
         let pages = [drawing(20, "MẶT CẮT 1-1", "KT02-01")];
-        assert!(!describe(&pages, 100, 5000, false).contains("D.1"));
-        assert!(describe(&pages, 100, 5000, true).contains("== page 20/100 (drawing) ==\nD.1\nD.2\n"));
+        assert!(!describe(&pages, 100, 5000, false, 0).contains("D.1"));
+        assert!(describe(&pages, 100, 5000, true, 0).contains("== page 20/100 (drawing) ==\nD.1\nD.2\n"));
+    }
+
+    #[test]
+    fn a_page_longer_than_the_limit_is_read_in_pieces_without_loss() {
+        let body: String = (0..300).map(|i| format!("w{i} ")).collect();
+        let pages = [page(1, PageKind::Text, &body)];
+        let (mut offset, mut seen) = (0, String::new());
+        loop {
+            let text = describe(&pages, 1, 500, false, offset);
+            let (part, note) = text.split_once("\n[cut").unwrap_or((&text, ""));
+            seen.push_str(if offset == 0 { part } else { part.split_once('\n').unwrap().1 });
+            let Some(next) = note.split_once("offset=") else { break };
+            offset = next.1.trim_end_matches(['\n', ']']).parse().unwrap();
+        }
+        assert_eq!(seen, format!("== page 1/1 (text) ==\n{}\n", body.trim_end()));
     }
 
     #[test]
     fn long_output_is_cut_and_says_where_to_continue() {
-        let text = describe(&[page(1, PageKind::Text, &"a ".repeat(400)), page(2, PageKind::Text, "b")], 2, 500, false);
+        let text = describe(&[page(1, PageKind::Text, &"a ".repeat(400)), page(2, PageKind::Text, "b")], 2, 500, false, 0);
         assert!(text.chars().count() < 700);
-        assert!(text.contains("continue from page"));
+        assert!(text.contains("continue with pages=\"1-2\", offset=500]"));
     }
 }

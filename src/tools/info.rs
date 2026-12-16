@@ -2,7 +2,7 @@
 use crate::{
     formats,
     mcp::{Tool, ToolOutput, ToolSpec},
-    model::DocInfo,
+    model::{DocInfo, OutlineEntry},
     security,
 };
 use serde_json::{json, Value};
@@ -106,9 +106,22 @@ fn describe(name: &str, info: &DocInfo) -> String {
     if info.outline.is_empty() {
         text.push_str("outline: none (no bookmarks)\n");
     } else {
+        // Mục đã có nguyên trong bảng bản vẽ bên dưới thì không in lại.
+        let in_sheets = |e: &OutlineEntry| {
+            info.sheets.iter().any(|s| {
+                e.page == Some(s.page)
+                    && e.title.strip_prefix(&s.code).is_some_and(|rest| rest.trim() == s.name)
+            })
+        };
+        let repeated = info.outline.iter().filter(|e| in_sheets(e)).count();
+        let note = if repeated > 0 {
+            format!(", {repeated} listed only under sheets")
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             text,
-            "outline ({} entries{}):",
+            "outline ({} entries{}{note}):",
             info.outline.len(),
             if info.outline_cut {
                 ", truncated"
@@ -116,7 +129,7 @@ fn describe(name: &str, info: &DocInfo) -> String {
                 ""
             }
         );
-        for entry in &info.outline {
+        for entry in info.outline.iter().filter(|e| !in_sheets(e)) {
             let page = entry
                 .page
                 .map(|p| format!(" (page {p})"))
@@ -145,7 +158,7 @@ fn describe(name: &str, info: &DocInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{kind_runs, OutlineEntry, PageKind};
+    use crate::model::{kind_runs, PageKind, Sheet};
 
     fn entry(level: usize, title: &str, page: Option<usize>) -> OutlineEntry {
         OutlineEntry {
@@ -181,6 +194,29 @@ mod tests {
         assert!(text.contains("paper: 10 pages 210x297 mm, 2 pages 297x420 mm\n"));
         assert!(text.contains("title: Báo cáo\n"));
         assert!(text.contains("- Mở đầu (page 1)\n  - Mục tiêu (page 2)\n- Phụ lục\n"));
+    }
+
+    #[test]
+    fn an_outline_entry_that_the_sheet_table_repeats_is_printed_once() {
+        let info = DocInfo {
+            format: "PDF",
+            bytes: 0,
+            pages: 5,
+            title: None,
+            sizes: vec![],
+            outline: vec![entry(0, "Phần A", Some(1)), entry(1, "KT01-01 MẶT BẰNG", Some(4))],
+            outline_cut: false,
+            kinds: vec![],
+            sheets: vec![Sheet {
+                page: 4,
+                code: "KT01-01".into(),
+                name: "MẶT BẰNG".into(),
+            }],
+        };
+        let text = describe("a.pdf", &info);
+        assert!(text.contains("- Phần A (page 1)"));
+        assert!(text.contains("1 listed only under sheets"));
+        assert_eq!(text.matches("MẶT BẰNG").count(), 1);
     }
 
     #[test]

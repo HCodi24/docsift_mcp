@@ -39,6 +39,17 @@ impl Content {
     }
 }
 
+/// App gọi cắt kết quả chữ ở 20.000 ký tự mà AI không hay biết; tự cắt trước và nói rõ.
+const MAX_TEXT_CHARS: usize = 19_800;
+
+fn capped(mut text: String) -> String {
+    if let Some((at, _)) = text.char_indices().nth(MAX_TEXT_CHARS) {
+        text.truncate(at);
+        text.push_str("\n[cut: output too long; ask for less (fewer pages or hits, or use search)]");
+    }
+    text
+}
+
 pub struct ToolOutput {
     pub content: Vec<Content>,
     pub is_error: bool,
@@ -47,7 +58,7 @@ pub struct ToolOutput {
 impl ToolOutput {
     pub fn text(text: impl Into<String>) -> Self {
         Self {
-            content: vec![Content::Text(text.into())],
+            content: vec![Content::Text(capped(text.into()))],
             is_error: false,
         }
     }

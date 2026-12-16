@@ -1,5 +1,5 @@
 //! Chữ theo hàng: ký tự cùng hàng ghép thành từ, ô cách nhau bằng " | ". Dùng cho bảng.
-use super::view::View;
+use super::{view::View, vni};
 use pdfium_render::prelude::*;
 
 /// Một ký tự và hộp của nó (gốc dưới trái của PDF).
@@ -24,24 +24,17 @@ pub fn page_rows(page: &PdfPage) -> String {
         return String::new();
     };
     let view = View::of(page);
-    let glyphs = text
-        .chars()
-        .iter()
+    let glyphs = vni::chars(&text)
+        .0
+        .into_iter()
         .filter_map(|c| {
-            let ch = c.unicode_char()?;
-            let b = c.loose_bounds().ok()?;
-            let (left, bottom, right, top) = view.shown((
-                b.left().value,
-                b.bottom().value,
-                b.right().value,
-                b.top().value,
-            ));
+            let (left, bottom, right, top) = view.shown(c.bounds?);
             Some(Glyph {
                 left,
                 right,
                 bottom,
                 top,
-                ch,
+                ch: c.ch,
             })
         })
         .collect();

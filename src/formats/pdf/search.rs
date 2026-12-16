@@ -5,6 +5,7 @@
 use super::{
     library,
     view::{Bounds, View},
+    vni,
 };
 use crate::model::{Hit, Region};
 use pdfium_render::prelude::*;
@@ -128,18 +129,11 @@ fn load(path: &Path) -> Result<Doc, String> {
             norm_at: Vec::new(),
         };
         if let Ok(text) = page.text() {
-            for c in text.chars().iter() {
-                let Some(ch) = c.unicode_char() else { continue };
+            for c in vni::chars(&text).0 {
+                let ch = c.ch;
                 let space = ch.is_whitespace() || ch.is_control();
-                let bounds = c.loose_bounds().map(|b| {
-                    view.shown((
-                        b.left().value,
-                        b.bottom().value,
-                        b.right().value,
-                        b.top().value,
-                    ))
-                });
-                let Ok(b) = bounds else {
+                let bounds = c.bounds.map(|b| view.shown(b));
+                let Some(b) = bounds else {
                     if space {
                         g.chars.push(ch);
                         g.boxes.push((0.0, 0.0, 0.0, 0.0));

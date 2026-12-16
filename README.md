@@ -39,7 +39,7 @@ Lõi **không được có quy tắc riêng cho một file hay một ngành**. Q
 |---|---|---|
 | `info` | `path` | Số trang, khổ giấy, tiêu đề, mục lục bookmark, **loại từng đoạn trang** (văn bản, scan, bản vẽ, hình, trống) |
 | `search` | `path`, `query`, `max_hits?` | Trang, **vùng** (đưa thẳng vào `render`) và đoạn chữ quanh kết quả |
-| `read` | `path`, `pages?` ("3" hoặc "2-5"), `layout?`, `all_text?`, `max_chars?` | Chữ đã dọn gọn. Scan/hỏng mã hóa thì báo dùng `render`; bản vẽ chỉ trả khung tên, `all_text=true` trả mọi chữ (mất vị trí). `layout=true` ghép theo hàng, ô cách bằng ` | ` (bảng) |
+| `read` | `path`, `pages?` ("3" hoặc "2-5"), `layout?`, `all_text?`, `offset?`, `max_chars?` | Chữ đã dọn gọn. Scan/hỏng mã hóa thì báo dùng `render`; bản vẽ chỉ trả khung tên, `all_text=true` trả mọi chữ (mất vị trí). `layout=true` ghép theo hàng, ô cách bằng ` | ` (bảng) |
 | `render` | `path`, `page`, `region?`, `max_side?` | Ảnh cả trang hoặc một vùng |
 
 Đã làm khác bản thiết kế ban đầu: chưa có mã vùng (`h1`, `b1`), vì `search` đã trả vùng chính xác; phân loại trang chỉ theo số đo chung (lượng chữ, số đối tượng vẽ, diện tích ảnh), không có quy tắc riêng cho loại file nào.
@@ -98,7 +98,7 @@ Việc phải làm **bên phía app** (repo AI_Hub):
 ## Lộ trình
 
 1. (xong) `info` và `render`. Khai vào app, thử ngay với Claude CLI, Codex và một nguồn API xem **ảnh có đến được AI không**.
-2. (xong một phần: có `search`, `read`, phát hiện chữ lỗi mã hóa; chưa có phát hiện chữ lặp/viết dọc/VNI-TCVN3) `search` và `read` cho chữ thường; phát hiện chữ rác (font thiếu bảng mã, VNI, TCVN3), chữ bị lặp, chữ viết dọc bị đảo.
+2. (xong một phần: có `search`, `read`, phát hiện chữ lỗi mã hóa; chữ font VNI đã đổi sang Unicode; chưa đổi TCVN3, chưa phát hiện chữ lặp/viết dọc) `search` và `read` cho chữ thường; phát hiện chữ rác (font thiếu bảng mã, VNI, TCVN3), chữ bị lặp, chữ viết dọc bị đảo.
 3. (tạm xong, dạng đơn giản) Bảng: ghép theo hàng bằng `layout`; chưa nhận diện đường kẻ, chưa xuất bảng markdown, chưa xử lý ô gộp.
 4. Chia vùng tự động, nhiều cột, bảng không kẻ viền.
 5. OCR tiếng Việt.

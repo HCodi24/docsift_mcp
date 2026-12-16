@@ -59,7 +59,7 @@ Dùng thử: *"Đọc file C:\Docs\hop-dong.pdf, cho tôi biết thời hạn th
 ## Giới hạn
 
 - **Chưa có OCR:** trang scan chỉ xem được bằng ảnh, cần mô hình đọc được ảnh.
-- **PDF:** chữ font VNI được đổi sang Unicode; TCVN3 chưa đổi. Ảnh xuất ra có thể mất nền trong suốt.
+- **PDF:** chữ font VNI được đổi sang Unicode; TCVN3 chưa đổi. Công thức toán: ký hiệu đọc được, nhưng phân số, số mũ, căn mất bố cục nên `read` nhắc dùng `render`. Ảnh xuất ra có thể mất nền trong suốt.
 - **Word:** không có số trang, nên "trang" là một phần cắt theo tiêu đề; không dựng ảnh cả trang; không đọc `.doc` đời cũ.
 - **Ứng dụng gọi:** phải chuyển được ảnh từ MCP cho mô hình thì `render` mới có tác dụng.
 - **Hệ điều hành:** mới thử trên Windows.
@@ -86,8 +86,8 @@ cargo build --release
 
 Chép `pdfium.dll` vào `target\release\`. Chạy test: `cargo test`.
 
-Phát hành bản mới: sửa `version` trong `Cargo.toml`, rồi đẩy tag cùng số (`v0.1.0`). GitHub Actions tự build và tạo Release.
+Phát hành bản mới: `.\scripts\release.cmd 0.1.1 "Mô tả thay đổi"`. Script sửa version, test, commit, push và đẩy tag; GitHub Actions tự build và tạo Release.
 
 ## Giấy phép
 
-[MIT](LICENSE). Gói phát hành kèm PDFium theo giấy phép riêng của nó (xem thư mục `pdfium-licenses` trong zip). Ghi chú thiết kế: [docs/thiet-ke.md](docs/thiet-ke.md).
+[MIT](LICENSE). Gói phát hành kèm PDFium theo giấy phép riêng của nó (xem thư mục `pdfium-licenses` trong zip). Ghi chú thiết kế: [docs/thiet-ke.md](https://github.com/HCodi24/docsift_mcp/blob/main/docs/thiet-ke.md).

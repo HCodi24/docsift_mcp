@@ -42,6 +42,8 @@ pub struct PageText {
     pub corner: String,
     /// Vùng các ảnh đáng kể trên trang: chữ trong đó không nằm trong `text`.
     pub images: Vec<Region>,
+    /// Trang PDF có công thức: chữ không giữ được phân số, số mũ, căn.
+    pub formulas: bool,
 }
 
 /// Một trang thuộc loại nào, quyết định AI nên đọc chữ hay xem ảnh.

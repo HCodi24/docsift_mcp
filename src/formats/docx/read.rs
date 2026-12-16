@@ -16,6 +16,7 @@ pub fn read(path: &Path, from: usize, to: usize) -> Result<(Vec<PageText>, usize
             text: parts[n - 1].clone(),
             corner: String::new(),
             images: Vec::new(),
+            formulas: false,
         })
         .collect();
     Ok((pages, total))

@@ -38,6 +38,7 @@ pub fn read(
             .map(|t| vni::text_in(&t, Some(title_block(&page))))
             .unwrap_or_default();
         out.push(PageText {
+            formulas: has_formulas(&text),
             page: number,
             kind,
             text,
@@ -46,6 +47,13 @@ pub fn read(
         });
     }
     Ok((out, total))
+}
+
+/// Có từ vài ký hiệu toán trở lên. Một, hai mũi tên hay dấu ≤ trong văn xuôi không tính.
+// shortcut: công thức chỉ gồm chữ và số (phân số trơn) không bị phát hiện; xét thêm vị trí ký tự khi cần.
+fn has_formulas(text: &str) -> bool {
+    let math = |c: &char| "−=√∫∑∏∞∂∇≤≥≠≈≡∈∉⊂⊆∪∩∅∀∃π→⇒⇔′×÷±".contains(*c) || ('\u{1d400}'..='\u{1d7ff}').contains(c);
+    text.chars().filter(math).count() >= 3
 }
 
 /// Vùng ảnh trên trang đang hiện.
@@ -81,4 +89,15 @@ fn images(page: &PdfPage) -> Vec<Region> {
 pub(super) fn title_block(page: &PdfPage) -> PdfRect {
     let (l, b, r, t) = View::of(page).user(0.78, 0.65, 1.0, 1.0);
     PdfRect::new_from_values(b, l, t, r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_is_flagged_only_with_several_math_signs() {
+        assert!(has_formulas("x − 1 = 0, y ≤ 2"));
+        assert!(!has_formulas("Xem hình → trang 3, tải ≥ 5 kN"));
+    }
 }

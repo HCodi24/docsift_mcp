@@ -154,6 +154,13 @@ fn describe(pages: &[PageText], total: usize, limit: usize, all_text: bool, offs
 /// Mỗi ảnh một dòng: chữ trong ảnh không trích được, phải xem bằng `render`.
 fn image_notes(page: &PageText) -> String {
     let mut notes = String::new();
+    if page.formulas {
+        let _ = writeln!(
+            notes,
+            "Formulas: fractions, exponents and roots are lost in this text. render page {} before quoting or solving any formula.",
+            page.page
+        );
+    }
     for r in page.images.iter().take(MAX_IMAGES) {
         let _ = writeln!(
             notes,
@@ -257,12 +264,12 @@ mod tests {
     use super::*;
 
     fn page(n: usize, kind: PageKind, text: &str) -> PageText {
-        PageText { page: n, kind, text: text.into(), corner: String::new(), images: vec![] }
+        PageText { page: n, kind, text: text.into(), corner: String::new(), images: vec![], formulas: false }
     }
 
     fn drawing(n: usize, name: &str, code: &str) -> PageText {
         let corner = format!("LOẠI BẢN VẼ:\nTÊN BẢN VẼ:\nTHIẾT KẾ CƠ SỞ\n{name}\n{code}\nKS. NGUYỄN VĂN A\nD.A\n43200");
-        PageText { page: n, kind: PageKind::Drawing, text: "D.1\nD.2".into(), corner, images: vec![] }
+        PageText { page: n, kind: PageKind::Drawing, text: "D.1\nD.2".into(), corner, images: vec![], formulas: false }
     }
 
     #[test]
@@ -304,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_drawing_unlike_the_reference_is_printed_in_full_and_a_lone_one_too() {
-        let cover = PageText { page: 1, kind: PageKind::Drawing, text: String::new(), corner: "CÔNG TY CỔ PHẦN\nHỒ SƠ THIẾT KẾ THI CÔNG".into(), images: vec![] };
+        let cover = PageText { page: 1, kind: PageKind::Drawing, text: String::new(), corner: "CÔNG TY CỔ PHẦN\nHỒ SƠ THIẾT KẾ THI CÔNG".into(), images: vec![], formulas: false };
         let pages = [cover, drawing(3, "CỘT TẦNG 1", "KC-TC-02.01"), drawing(4, "CỘT TẦNG 2", "KC-TC-02.02")];
         let text = describe(&pages, 50, 20_000, false, 0);
         assert!(text.contains("Title block (bottom right): CÔNG TY CỔ PHẦN / HỒ SƠ THIẾT KẾ THI CÔNG\n"));

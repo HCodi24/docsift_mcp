@@ -17,13 +17,13 @@ impl Tool for Render {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "render",
-            description: "View an image of a page or a region of it, or (Word .docx) an embedded picture by the number `read` shows as [image N]. Use when text is not enough (drawings, diagrams, doubtful figures). Images cost tokens: crop to the region you need instead of the whole page.",
+            description: "View an image of a page or a region of it, or (Word .docx, PowerPoint .pptx) an embedded picture by the number `read` shows as [image N]. Use when text is not enough (drawings, diagrams, doubtful figures). Images cost tokens: crop to the region you need instead of the whole page.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Full path to the file"},
                     "page": {"type": "integer", "minimum": 1, "description": "Page number, from 1"},
-                    "image": {"type": "integer", "minimum": 1, "description": "Word .docx only: the picture number from [image N]. Use instead of page."},
+                    "image": {"type": "integer", "minimum": 1, "description": "Word .docx and PowerPoint .pptx only: the picture number from [image N]. Use instead of page."},
                     "region": {
                         "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
                         "description": "Region to view [left, top, right, bottom], each 0 to 1 from the top-left corner of the page. Omit for the whole page."

@@ -1,8 +1,8 @@
 # docsift
 
-MCP server giúp AI đọc **PDF** và **Word (`.docx`)** mà tốn ít token: xem mục lục, đọc đúng trang, tìm chữ, xem đúng vùng ảnh, lấy ảnh ra file.
+MCP server giúp AI đọc **PDF**, **Word (`.docx`)** và **Excel (`.xlsx`)** và **PowerPoint (`.pptx`)** mà tốn ít token: xem mục lục, đọc đúng trang, tìm chữ, xem đúng vùng ảnh, lấy ảnh ra file.
 
-*docsift is an MCP (stdio) server that lets AI assistants read PDF and .docx files page by page, search them, look at regions as images and export embedded pictures. Documentation is in Vietnamese.*
+*docsift is an MCP (stdio) server that lets AI assistants read PDF, .docx, .xlsx and .pptx files page by page, search them, look at regions as images and export embedded pictures. Documentation is in Vietnamese.*
 
 Chạy trên máy bạn, không cần cài Python hay Word. Trạng thái: **bản thử nghiệm**.
 
@@ -61,6 +61,8 @@ Dùng thử: *"Đọc file C:\Docs\hop-dong.pdf, cho tôi biết thời hạn th
 - **Chưa có OCR:** trang scan chỉ xem được bằng ảnh, cần mô hình đọc được ảnh.
 - **PDF:** chữ font VNI được đổi sang Unicode; TCVN3 chưa đổi. Công thức toán: ký hiệu đọc được, nhưng phân số, số mũ, căn mất bố cục nên `read` nhắc dùng `render`. Ảnh xuất ra có thể mất nền trong suốt.
 - **Word:** công thức gõ bằng Equation được viết thành một dòng (`(a+b)/2`, `x^2`, `√(x)`); công thức MathType chỉ hiện là ảnh. Không có số trang, nên "trang" là một phần cắt theo tiêu đề; không dựng ảnh cả trang; không đọc `.doc` đời cũ.
+- **Excel:** mỗi sheet chia thành các khối hàng (mỗi hàng một dòng `số hàng: ô | ô | ô`). Ô công thức hiện giá trị đã lưu sẵn trong file, chưa có thì hiện công thức. Phần trăm, tiền tệ hiện số gốc (0.15 thay vì 15%). Chưa đọc biểu đồ, ảnh, ghi chú; không đọc `.xls` đời cũ.
+- **PowerPoint:** mỗi slide là một trang thật (tiêu đề, nội dung, bảng, `[notes]` của người nói, công thức). Ảnh hiện `[image N]`, xem bằng `render image=N`, lưu bằng `export_images`. Biểu đồ và sơ đồ chỉ để lại dấu, chưa đọc dữ liệu; chữ trong hình SmartArt và slide ẩn bị đánh dấu hoặc bỏ; không dựng ảnh cả slide; không đọc `.ppt` đời cũ.
 - **Ứng dụng gọi:** phải chuyển được ảnh từ MCP cho mô hình thì `render` mới có tác dụng.
 - **Hệ điều hành:** mới thử trên Windows.
 

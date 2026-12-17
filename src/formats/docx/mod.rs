@@ -3,7 +3,7 @@
 //! chỉ xem được ảnh nhúng.
 mod images;
 mod numbering;
-mod omml;
+pub(crate) mod omml;
 mod parse;
 mod read;
 mod search;

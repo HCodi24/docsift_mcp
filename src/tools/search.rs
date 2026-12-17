@@ -18,7 +18,7 @@ impl Tool for Search {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "search",
-            description: "Find a phrase in the whole file (case-insensitive). Each hit has the page, a region [left,top,right,bottom] to pass straight to `render`, and the text around it. Only finds text on pages that have a text layer. For Word .docx a \"page\" is a section and there is no region.",
+            description: "Find a phrase in the whole file (case-insensitive). Each hit has the page, a region [left,top,right,bottom] to pass straight to `render`, and the text around it. Only finds text on pages that have a text layer. For Word .docx, Excel .xlsx and PowerPoint .pptx a \"page\" is a section, block of rows or slide and there is no region.",
             schema: json!({
                 "type": "object",
                 "properties": {

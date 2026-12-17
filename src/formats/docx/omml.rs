@@ -2,7 +2,7 @@
 //! File lưu sẵn đâu là tử, mẫu, số mũ nên không phải đoán.
 use roxmltree::Node;
 
-pub(super) fn text(node: Node) -> String {
+pub(crate) fn text(node: Node) -> String {
     let name = node.tag_name().name();
     let part = |tag: &str| child(node, tag).map(text).unwrap_or_default();
     // thiết lập nằm trong <xxxPr>: <chr val="∑"/>, <begChr val="["/>...

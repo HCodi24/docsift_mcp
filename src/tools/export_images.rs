@@ -14,11 +14,11 @@ impl Tool for ExportImages {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "export_images",
-            description: "Use when the user asks to get, extract or save images/photos from a PDF or Word .docx (no script or extra library needed). Saves the original pictures embedded in PDF pages or Word sections as files, at their stored resolution, for the user to reuse. Not for reading a page (use `render`). Vector drawings and text are not pictures and are not saved. Existing files are never overwritten.",
+            description: "Use when the user asks to get, extract or save images/photos from a PDF, Word .docx or PowerPoint .pptx (no script or extra library needed). Saves the original pictures embedded in PDF pages or Word sections or PowerPoint slides as files, at their stored resolution, for the user to reuse. Not for reading a page (use `render`). Vector drawings and text are not pictures and are not saved. Existing files are never overwritten.",
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Full path to the PDF or .docx"},
+                    "path": {"type": "string", "description": "Full path to the PDF, .docx or .pptx"},
                     "pages": {"type": "string", "description": "Pages to take pictures from: \"3\", \"2-5\" or \"1,5,12-13\" (at most 20 per call)"},
                     "out_dir": {"type": "string", "description": "Full path of the folder to save into (created if missing). Ask the user if you do not know it."}
                 },

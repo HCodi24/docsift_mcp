@@ -5,7 +5,7 @@ use std::io::{self, BufRead, Write};
 const DEFAULT_PROTOCOL: &str = "2024-11-05";
 
 /// Gửi lúc khởi tạo, để model biết khi nào nên chọn docsift thay vì tự viết script.
-const INSTRUCTIONS: &str = "Use docsift for PDF and Word .docx files instead of writing scripts or installing libraries: info/search/read for text, render to look at a page, export_images when the user wants the pictures inside a document saved as files.";
+const INSTRUCTIONS: &str = "Use docsift for PDF, Word .docx, Excel .xlsx and PowerPoint .pptx files instead of writing scripts or installing libraries: info/search/read for text, render to look at a page, export_images when the user wants the pictures inside a document saved as files.";
 
 /// Đọc từng dòng JSON từ stdin, ghi trả lời ra stdout. Stdout chỉ dành cho giao thức.
 pub fn serve(tools: &[Box<dyn Tool>]) -> io::Result<()> {
@@ -67,8 +67,10 @@ fn call(tools: &[Box<dyn Tool>], id: Value, params: &Value) -> Value {
     let Some(tool) = tools.iter().find(|t| t.spec().name == name) else {
         return failure(id, -32602, &format!("Unknown tool: {name}"));
     };
-    let ToolOutput { content, is_error } =
-        tool.call(params.get("arguments").unwrap_or(&Value::Null));
+    // Lỗi lập trình bên trong (file lạ làm code panic) chỉ làm hỏng lượt gọi này, không làm tắt cả server.
+    let arguments = params.get("arguments").unwrap_or(&Value::Null);
+    let ToolOutput { content, is_error } = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(arguments)))
+        .unwrap_or_else(|_| ToolOutput::error("Internal error while reading this file. It may be damaged or unusual; try another page or file."));
     success(
         id,
         json!({"content": content.iter().map(|c| c.to_json()).collect::<Vec<_>>(), "isError": is_error}),

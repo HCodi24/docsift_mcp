@@ -26,7 +26,7 @@ impl Tool for Read {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "read",
-            description: "Read the text of one or more pages, cleaned. Scanned, drawing and garbled pages are flagged so you can use `render` instead of reading junk text. Word .docx also works: a \"page\" is a section in reading order (see the outline in info).",
+            description: "Read the text of one or more pages, cleaned. Scanned, drawing and garbled pages are flagged so you can use `render` instead of reading junk text. Word .docx also works: a \"page\" is a section in reading order (see the outline in info). Excel .xlsx too: a \"page\" is a block of rows of one sheet, one row per line as `row: cell | cell` (formula cells show their saved value); info lists the sheets. PowerPoint .pptx too: a \"page\" is a slide (title, text, tables, [notes] of the speaker, [image N]).",
             schema: json!({
                 "type": "object",
                 "properties": {

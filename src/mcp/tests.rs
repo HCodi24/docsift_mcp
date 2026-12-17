@@ -21,6 +21,29 @@ impl Tool for Echo {
     }
 }
 
+struct Boom;
+
+impl Tool for Boom {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec { name: "boom", description: "d", schema: json!({"type": "object"}), read_only: true }
+    }
+
+    fn call(&self, _: &Value) -> ToolOutput {
+        panic!("test panic")
+    }
+}
+
+#[test]
+fn a_panicking_tool_fails_one_call_not_the_server() {
+    let tools: Vec<Box<dyn Tool>> = vec![Box::new(Boom), Box::new(Echo)];
+    let call = |name: &str| {
+        let request = json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": {"text": "ok"}}});
+        serde_json::from_str::<Value>(&handle(&tools, &request.to_string()).unwrap()).unwrap()
+    };
+    assert_eq!(call("boom")["result"]["isError"], true);
+    assert_eq!(call("echo")["result"]["isError"], false);
+}
+
 fn ask(request: Value) -> Option<Value> {
     let tools: Vec<Box<dyn Tool>> = vec![Box::new(Echo)];
     handle(&tools, &request.to_string()).map(|reply| serde_json::from_str(&reply).unwrap())

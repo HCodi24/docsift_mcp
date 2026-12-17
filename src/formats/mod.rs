@@ -1,6 +1,10 @@
 //! Mỗi dạng file một thư mục con. Thêm dạng mới = thêm thư mục, không sửa `mcp` hay `tools`.
 mod docx;
+mod parts;
 mod pdf;
+mod pictures;
+mod pptx;
+mod xlsx;
 
 use crate::model::{DocInfo, Hit, PageText, Region, Rendered};
 pub use pdf::ImageReport;
@@ -11,6 +15,8 @@ pub fn render(path: &Path, page: usize, region: Region, target: u32) -> Result<R
     match extension(path).as_deref() {
         Some("pdf") => pdf::render(path, page, region, target),
         Some("docx") => Err("Word files have no page images: use read, and render with image=N for a picture".into()),
+        Some("xlsx") => Err("Excel files have no page images: use read".into()),
+        Some("pptx") => Err("PowerPoint files have no slide images: use read, and render with image=N for a picture".into()),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
     }
@@ -20,7 +26,8 @@ pub fn render(path: &Path, page: usize, region: Region, target: u32) -> Result<R
 pub fn embedded_image(path: &Path, number: usize, target: u32) -> Result<Rendered, String> {
     match extension(path).as_deref() {
         Some("docx") => docx::view(path, number, target),
-        _ => Err("image= is only for Word .docx; for PDF use page and region".into()),
+        Some("pptx") => pptx::view(path, number, target),
+        _ => Err("image= is only for Word .docx and PowerPoint .pptx; for PDF use page and region".into()),
     }
 }
 
@@ -29,7 +36,8 @@ pub fn export_images(path: &Path, ranges: &[(usize, usize)], dir: &Path) -> Resu
     match extension(path).as_deref() {
         Some("pdf") => pdf::export_images(path, ranges, dir),
         Some("docx") => docx::export(path, ranges, dir),
-        _ => Err("Pictures can only be exported from PDF or .docx".into()),
+        Some("pptx") => pptx::export(path, ranges, dir),
+        _ => Err("Pictures can only be exported from PDF, .docx or .pptx".into()),
     }
 }
 
@@ -45,6 +53,8 @@ pub fn info(path: &Path, bytes: u64) -> Result<DocInfo, String> {
     match extension(path).as_deref() {
         Some("pdf") => pdf::info(path, bytes),
         Some("docx") => docx::info(path, bytes),
+        Some("xlsx") => xlsx::info(path, bytes),
+        Some("pptx") => pptx::info(path, bytes),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
     }
@@ -62,6 +72,8 @@ pub fn read(
         Some("pdf") => pdf::read(path, from, to, by_rows),
         // bảng Word đã ra theo hàng sẵn
         Some("docx") => docx::read(path, from, to),
+        Some("xlsx") => xlsx::read(path, from, to),
+        Some("pptx") => pptx::read(path, from, to),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
     }
@@ -76,6 +88,8 @@ pub fn search(
     match extension(path).as_deref() {
         Some("pdf") => pdf::search(path, query, max_hits),
         Some("docx") => docx::search(path, query, max_hits),
+        Some("xlsx") => xlsx::search(path, query, max_hits),
+        Some("pptx") => pptx::search(path, query, max_hits),
         Some(other) => Err(format!("Unsupported format .{other}")),
         None => Err("File has no extension, cannot tell its format".into()),
     }
